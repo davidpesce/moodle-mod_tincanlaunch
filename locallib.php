@@ -352,30 +352,35 @@ function tincanlaunch_get_global_parameters_and_save_state($data, $key, $etag, $
  * @param string $key id to store the document against
  * @param string $data data to store as document
  * @param object $tincanlaunch The tincanlaunch instance record. If null, uses global.
+ * @param \TinCan\RemoteLRS|null $lrs The LRS client to use. If null, one is built from the activity's settings.
  * @return object TinCan LRS Response
  */
-function tincanlaunch_get_global_parameters_and_save_agentprofile($key, $data, $tincanlaunch = null) {
+function tincanlaunch_get_global_parameters_and_save_agentprofile($key, $data, $tincanlaunch = null, $lrs = null) {
     // Support legacy callers that rely on globals.
     if ($tincanlaunch === null) {
         global $tincanlaunch;
     }
 
-    $tincanlaunchsettings = tincanlaunch_settings($tincanlaunch->id);
+    if ($lrs === null) {
+        $tincanlaunchsettings = tincanlaunch_settings($tincanlaunch->id);
 
-    $lrs = new \TinCan\RemoteLRS(
-        $tincanlaunchsettings['tincanlaunchlrsendpoint'],
-        $tincanlaunchsettings['tincanlaunchlrsversion'],
-        $tincanlaunchsettings['tincanlaunchlrslogin'],
-        $tincanlaunchsettings['tincanlaunchlrspass']
-    );
+        $lrs = new \TinCan\RemoteLRS(
+            $tincanlaunchsettings['tincanlaunchlrsendpoint'],
+            $tincanlaunchsettings['tincanlaunchlrsversion'],
+            $tincanlaunchsettings['tincanlaunchlrslogin'],
+            $tincanlaunchsettings['tincanlaunchlrspass']
+        );
+    }
 
     $getresponse = $lrs->retrieveAgentProfile(tincanlaunch_getactor($tincanlaunch->id), $key);
 
     $opts = [
         'contentType' => 'application/json',
     ];
-    if ($getresponse->success) {
-        $opts['etag'] = $getresponse->content->getEtag();
+    // Without an ETag, TinCanPHP sends If-None-Match: * so the profile is only created if it does not exist.
+    $etag = tincanlaunch_get_document_etag($getresponse);
+    if ($etag !== null) {
+        $opts['etag'] = $etag;
     }
 
     return $lrs->saveAgentProfile(tincanlaunch_getactor($tincanlaunch->id), $key, tincanlaunch_myjson_encode($data), $opts);
@@ -531,4 +536,26 @@ function tincanlaunch_send_api_request($auth, $method, $url, $options = []) {
         "content" => $content,
         "status" => $responsecode,
     ];
+}
+
+/**
+ * Get the ETag of a document retrieved from the LRS, for use in a following If-Match header.
+ *
+ * Only a document the LRS actually returned (HTTP 200) has an ETag worth sending back. TinCanPHP
+ * treats a 404 for a document as success and keeps any ETag header the LRS sent with it; some LRSs
+ * (Yet Analytics SQL LRS among them) send one, and an If-Match on a document that does not exist
+ * fails with 412 Precondition Failed.
+ *
+ * @param \TinCan\LRSResponse $response The response from retrieveState, retrieveAgentProfile or similar.
+ * @return string|null The ETag, or null if the document does not exist.
+ */
+function tincanlaunch_get_document_etag($response) {
+    if (empty($response->success) || ($response->httpResponse['status'] ?? null) != 200) {
+        return null;
+    }
+    if (!is_object($response->content) || !method_exists($response->content, 'getEtag')) {
+        return null;
+    }
+    $etag = $response->content->getEtag();
+    return ($etag === null || $etag === '') ? null : $etag;
 }
