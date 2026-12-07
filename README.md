@@ -54,6 +54,9 @@ Note that the list of attempts is stored in the LRS, rather than Moodle, and can
 Tracking data from the learning activity is stored in your LRS and can be retrieved and viewed using an xAPI-compliant reporting tool.
 
 
+### Can guests launch activities?
+No. Guests can open an activity in a course with guest access, but they are asked to log in before launching it. Every guest is the same Moodle user, so guests would share one xAPI identity, one set of registrations and one saved state, and each launch gives the browser credentials for your LRS.
+
 ### Why doesn't the plugin do x, y, or z?
 If you'd like the plugin to do something, please raise an issue; perhaps someone within the community will develop it for you. If you want to make sure it happens or is done quickly, please email [david.pesce@exputo.com](mailto:david.pesce@exputo.com) if you'd like to hire us.
 

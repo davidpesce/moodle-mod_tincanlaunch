@@ -54,6 +54,14 @@ if ($tincanlaunch->intro) {
     );
 }
 
+// Guests see the activity but cannot launch it, and nothing is asked of the LRS for them.
+if (!tincanlaunch_can_launch()) {
+    echo $OUTPUT->notification(get_string('guestnolaunch', 'tincanlaunch'), \core\output\notification::NOTIFY_INFO, false);
+    echo $OUTPUT->single_button(get_login_url(), get_string('login'));
+    echo $OUTPUT->footer();
+    exit;
+}
+
 $getregistrationdatafromlrsstate = tincanlaunch_get_global_parameters_and_get_state(
     tincanlaunch_get_registration_key()
 );
