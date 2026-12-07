@@ -61,7 +61,8 @@ if ($lrsrespond == 200) {
 } else {
     $registrationdata = null;
 }
-$registrationdataetag = $getregistrationdatafromlrsstate->content->getEtag();
+// Only send an ETag back for a document that exists; see tincanlaunch_get_document_etag().
+$registrationdataetag = tincanlaunch_get_document_etag($getregistrationdatafromlrsstate);
 
 $datenow = date("c");
 
