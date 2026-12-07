@@ -26,6 +26,11 @@ require_once('../../config.php');
 require_once('header.php');
 require_login();
 
+// Guests cannot launch, so there is no completion to check.
+if (!tincanlaunch_can_launch()) {
+    exit;
+}
+
 $completion = new completion_info($course);
 
 // Determine if the activity has a completion expiration set.

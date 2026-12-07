@@ -458,3 +458,15 @@ function tincanlaunch_registration_rows($registrationdata, bool $single = false)
     }
     return $rows;
 }
+
+/**
+ * May the current user launch activities?
+ *
+ * Guests may not. Every guest is the same Moodle user, so they would share one xAPI actor, one set of
+ * registrations and one bookmark state, and a launch hands the LRS credentials to the browser.
+ *
+ * @return bool
+ */
+function tincanlaunch_can_launch(): bool {
+    return isloggedin() && !isguestuser();
+}
