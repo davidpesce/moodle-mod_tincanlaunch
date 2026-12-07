@@ -46,9 +46,6 @@ function tincanlaunch_get_registration_key() {
     return TINCANLAUNCH_STATE_REGISTRATIONS_KEY_DEFAULT;
 }
 
-// TinCanPHP - required for interacting with the LRS in tincanlaunch_get_statements.
-require_once($CFG->dirroot . '/mod/tincanlaunch/tincanphp/autoload.php');
-
 // SCORM library from the SCORM module. Required for its xml2Array class by tincanlaunch_process_new_package.
 require_once($CFG->dirroot . '/mod/scorm/datamodels/scormlib.php');
 
@@ -682,53 +679,33 @@ function tincanlaunch_validate_package($file) {
  * @param string $basicpass pass/secret for the LRS
  * @param string $version version of xAPI to use
  * @param string $activityid Activity Id to filter by
- * @param TinCan $agent Aagent Agent to filter by
+ * @param array $agent Agent to filter by, from tincanlaunch_getactor()
  * @param string $verb Verb Id to filter by
  * @param string $since Since date to filter by
- * @return TinCan LRS Response
+ * @param bool $checksecurity Apply Moodle's blocked hosts and allowed ports (for an activity's own LRS)
+ * @return \mod_tincanlaunch\local\lrs\response The statements of every page in $content when successful
  */
-function tincanlaunch_get_statements($url, $basiclogin, $basicpass, $version, $activityid, $agent, $verb, $since = null) {
-
-    $lrs = new \TinCan\RemoteLRS($url, $version, $basiclogin, $basicpass);
-
-    $statementsquery = [
-        "agent" => $agent,
-        "verb" => new \TinCan\Verb(["id" => trim($verb)]),
-        "activity" => new \TinCan\Activity(["id" => trim($activityid)]),
-        "related_activities" => "false",
-        "format" => "ids",
-    ];
-
-    if (!is_null($since)) {
-        $statementsquery["since"] = $since;
-    }
-
-    // Get all the statements from the LRS.
-    $statementsresponse = $lrs->queryStatements($statementsquery);
-
-    if ($statementsresponse->success == false) {
-        return $statementsresponse;
-    }
-
-    $allthestatements = $statementsresponse->content->getStatements();
-    $morestatementsurl = $statementsresponse->content->getMore();
-    while (!empty($morestatementsurl)) {
-        $morestmtsresponse = $lrs->moreStatements($morestatementsurl);
-        if ($morestmtsresponse->success == false) {
-            return $morestmtsresponse;
-        }
-        $morestatements = $morestmtsresponse->content->getStatements();
-        $morestatementsurl = $morestmtsresponse->content->getMore();
-        // Note: due to the structure of the arrays, array_merge does not work as expected.
-        foreach ($morestatements as $morestatement) {
-            array_push($allthestatements, $morestatement);
-        }
-    }
-
-    return new \TinCan\LRSResponse(
-        $statementsresponse->success,
-        $allthestatements,
-        $statementsresponse->httpResponse
+function tincanlaunch_get_statements(
+    $url,
+    $basiclogin,
+    $basicpass,
+    $version,
+    $activityid,
+    $agent,
+    $verb,
+    $since = null,
+    $checksecurity = false
+) {
+    return tincanlaunch_query_statements(
+        $url,
+        $basiclogin,
+        $basicpass,
+        $version,
+        $activityid,
+        $verb,
+        $since,
+        $checksecurity,
+        ["agent" => $agent, "format" => "ids"]
     );
 }
 
@@ -746,50 +723,70 @@ function tincanlaunch_get_statements($url, $basiclogin, $basicpass, $version, $a
  * @param string $activityid Activity Id to filter by
  * @param string $verb Verb Id to filter by
  * @param string|null $since Since date to filter by (ISO 8601)
- * @return \TinCan\LRSResponse LRS Response
+ * @param bool $checksecurity Apply Moodle's blocked hosts and allowed ports (for an activity's own LRS)
+ * @return \mod_tincanlaunch\local\lrs\response The statements of every page in $content when successful
  */
-function tincanlaunch_get_statements_batch($url, $basiclogin, $basicpass, $version, $activityid, $verb, $since = null) {
-
-    $lrs = new \TinCan\RemoteLRS($url, $version, $basiclogin, $basicpass);
-
-    $statementsquery = [
-        "verb" => new \TinCan\Verb(["id" => trim($verb)]),
-        "activity" => new \TinCan\Activity(["id" => trim($activityid)]),
-        "related_activities" => "false",
-        "format" => "canonical",
-    ];
-
-    if (!is_null($since)) {
-        $statementsquery["since"] = $since;
-    }
-
-    // Get all the statements from the LRS.
-    $statementsresponse = $lrs->queryStatements($statementsquery);
-
-    if ($statementsresponse->success == false) {
-        return $statementsresponse;
-    }
-
-    $allthestatements = $statementsresponse->content->getStatements();
-    $morestatementsurl = $statementsresponse->content->getMore();
-    while (!empty($morestatementsurl)) {
-        $morestmtsresponse = $lrs->moreStatements($morestatementsurl);
-        if ($morestmtsresponse->success == false) {
-            return $morestmtsresponse;
-        }
-        $morestatements = $morestmtsresponse->content->getStatements();
-        $morestatementsurl = $morestmtsresponse->content->getMore();
-        // Note: due to the structure of the arrays, array_merge does not work as expected.
-        foreach ($morestatements as $morestatement) {
-            array_push($allthestatements, $morestatement);
-        }
-    }
-
-    return new \TinCan\LRSResponse(
-        $statementsresponse->success,
-        $allthestatements,
-        $statementsresponse->httpResponse
+function tincanlaunch_get_statements_batch(
+    $url,
+    $basiclogin,
+    $basicpass,
+    $version,
+    $activityid,
+    $verb,
+    $since = null,
+    $checksecurity = false
+) {
+    return tincanlaunch_query_statements(
+        $url,
+        $basiclogin,
+        $basicpass,
+        $version,
+        $activityid,
+        $verb,
+        $since,
+        $checksecurity,
+        ["format" => "canonical"]
     );
+}
+
+/**
+ * Query the LRS for the statements with a verb about an activity, following every page.
+ *
+ * @param string $url LRS endpoint URL
+ * @param string $basiclogin login/key for the LRS
+ * @param string $basicpass pass/secret for the LRS
+ * @param string $version version of xAPI to use
+ * @param string $activityid Activity Id to filter by
+ * @param string $verb Verb Id to filter by
+ * @param string|null $since Since date to filter by (ISO 8601)
+ * @param bool $checksecurity Apply Moodle's blocked hosts and allowed ports
+ * @param array $query Further query parameters (agent, format)
+ * @return \mod_tincanlaunch\local\lrs\response The statements of every page in $content when successful
+ */
+function tincanlaunch_query_statements(
+    $url,
+    $basiclogin,
+    $basicpass,
+    $version,
+    $activityid,
+    $verb,
+    $since,
+    $checksecurity,
+    array $query
+) {
+    $client = new \mod_tincanlaunch\local\lrs\client($url, $basiclogin, $basicpass, $version, $checksecurity);
+
+    $query += [
+        "verb" => trim($verb),
+        "activity" => trim($activityid),
+        // Only statements about the activity itself, not those that have it in their context.
+        "related_activities" => false,
+    ];
+    if (!is_null($since)) {
+        $query["since"] = $since;
+    }
+
+    return $client->get_statements($query);
 }
 
 /**
@@ -827,21 +824,21 @@ function tincanlaunch_build_actor_map(array $users, array $settings) {
 /**
  * Matches an xAPI statement's actor to a Moodle user via the actor map.
  *
- * Extracts the actor identifier from a TinCan Statement and looks it up
+ * Extracts the actor identifier from a statement and looks it up
  * in the map built by tincanlaunch_build_actor_map().
  *
- * @param \TinCan\Statement $statement The xAPI statement.
+ * @param array $statement The xAPI statement, decoded from JSON.
  * @param array $actormap Map of identifier string => user ID.
  * @return int|null The matching Moodle user ID, or null if not found.
  */
-function tincanlaunch_match_statement_to_user(\TinCan\Statement $statement, array $actormap) {
-    $actor = $statement->getActor();
-    if ($actor === null) {
+function tincanlaunch_match_statement_to_user(array $statement, array $actormap) {
+    $actor = $statement['actor'] ?? null;
+    if (!is_array($actor)) {
         return null;
     }
 
     // Try mbox identification.
-    $mbox = $actor->getMbox();
+    $mbox = $actor['mbox'] ?? null;
     if (!empty($mbox)) {
         if (isset($actormap[$mbox])) {
             return $actormap[$mbox];
@@ -849,10 +846,10 @@ function tincanlaunch_match_statement_to_user(\TinCan\Statement $statement, arra
     }
 
     // Try account-based identification.
-    $account = $actor->getAccount();
-    if ($account !== null) {
-        $homepage = $account->getHomePage();
-        $name = $account->getName();
+    $account = $actor['account'] ?? null;
+    if (is_array($account)) {
+        $homepage = $account['homePage'] ?? null;
+        $name = $account['name'] ?? null;
         if (!empty($homepage) && !empty($name)) {
             $key = $homepage . '|' . $name;
             if (isset($actormap[$key])) {
@@ -865,11 +862,11 @@ function tincanlaunch_match_statement_to_user(\TinCan\Statement $statement, arra
 }
 
 /**
- * Build a TinCan Agent based on the current user.
+ * Build the xAPI agent for a user.
  *
  * @param object $instance tincanlaunch instance
  * @param object $user User object
- * @return TinCan $agent Agent
+ * @return array The agent, as it is sent to the LRS.
  */
 function tincanlaunch_getactor($instance, $user = false) {
     global $USER, $CFG;
@@ -881,35 +878,26 @@ function tincanlaunch_getactor($instance, $user = false) {
 
     $settings = tincanlaunch_settings($instance);
 
+    $agent = [
+        "objectType" => "Agent",
+        "name" => fullname($user),
+    ];
     if ($user->idnumber && $settings['tincanlaunchcustomacchp']) {
-        $agent = [
-            "name" => fullname($user),
-            "account" => [
-                "homePage" => $settings['tincanlaunchcustomacchp'],
-                "name" => $user->idnumber,
-            ],
-            "objectType" => "Agent",
+        $agent["account"] = [
+            "name" => $user->idnumber,
+            "homePage" => $settings['tincanlaunchcustomacchp'],
         ];
     } else if ($user->email && $settings['tincanlaunchuseactoremail']) {
-        $agent = [
-            "name" => fullname($user),
-            "mbox" => "mailto:" . $user->email,
-            "objectType" => "Agent",
-        ];
+        $agent["mbox"] = "mailto:" . $user->email;
     } else {
-        $agent = [
-            "name" => fullname($user),
-            "account" => [
-                "homePage" => $CFG->wwwroot,
-                "name" => $user->username,
-            ],
-            "objectType" => "Agent",
+        $agent["account"] = [
+            "name" => $user->username,
+            "homePage" => $CFG->wwwroot,
         ];
     }
 
-    return new \TinCan\Agent($agent);
+    return $agent;
 }
-
 
 /**
  * Returns the LRS settings relating to a Tin Can Launch module instance

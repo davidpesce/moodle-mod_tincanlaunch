@@ -50,19 +50,19 @@ $getregistrationdatafromlrsstate = tincanlaunch_get_global_parameters_and_get_st
     tincanlaunch_get_registration_key()
 );
 
-$lrsrespond = $getregistrationdatafromlrsstate->httpResponse['status'];
+$lrsrespond = $getregistrationdatafromlrsstate->status;
 // Failed to connect to LRS.
 if ($lrsrespond != 200 && $lrsrespond != 204 && $lrsrespond != 404) {
     debugging("Error attempting to get registration data from State API. Status: " . $lrsrespond, DEBUG_DEVELOPER);
     throw new \moodle_exception('tincanlaunch_notavailable', 'tincanlaunch');
 }
 if ($lrsrespond == 200) {
-    $registrationdata = json_decode($getregistrationdatafromlrsstate->content->getContent(), true);
+    $registrationdata = $getregistrationdatafromlrsstate->json();
 } else {
     $registrationdata = null;
 }
-// Only send an ETag back for a document that exists; see tincanlaunch_get_document_etag().
-$registrationdataetag = tincanlaunch_get_document_etag($getregistrationdatafromlrsstate);
+// Only an existing document's ETag is sent back as If-Match (#256).
+$registrationdataetag = $getregistrationdatafromlrsstate->get_etag();
 
 $datenow = date("c");
 
@@ -96,7 +96,7 @@ $saveregistrationdata = tincanlaunch_get_global_parameters_and_save_state(
     tincanlaunch_get_registration_key(),
     $registrationdataetag
 );
-$lrsrespond = $saveregistrationdata->httpResponse['status'];
+$lrsrespond = $saveregistrationdata->status;
 // Failed to connect to LRS.
 if ($lrsrespond != 204) {
     debugging("Error attempting to set registration data to State API. Status: " . $lrsrespond, DEBUG_DEVELOPER);
@@ -126,7 +126,7 @@ if (!empty($profilefields) && !empty($USER->profile) && is_array($USER->profile)
 foreach ($agentprofiles as $key => $value) {
     $saveagentprofile = tincanlaunch_get_global_parameters_and_save_agentprofile($key, $value);
 
-    $lrsrespond = $saveagentprofile->httpResponse['status'];
+    $lrsrespond = $saveagentprofile->status;
     if ($lrsrespond != 204) {
         // Failed to connect to LRS.
         debugging("Error attempting to set learner preferences (" . $key .
@@ -138,7 +138,7 @@ foreach ($agentprofiles as $key => $value) {
 // Send launched statement.
 $savelaunchedstatement = tincan_launched_statement($registrationid);
 
-$lrsrespond = $savelaunchedstatement->httpResponse['status'];
+$lrsrespond = $savelaunchedstatement->status;
 if ($lrsrespond != 204) {
     // Failed to connect to LRS.
     debugging("Error attempting to send 'launched' statement. Status: " . $lrsrespond, DEBUG_DEVELOPER);

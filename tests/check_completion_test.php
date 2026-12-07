@@ -78,11 +78,9 @@ final class check_completion_test extends \advanced_testcase {
     /**
      * Test that get_state falls through to LRS query when batch results are cleared.
      *
-     * When batch results are null, custom_completion should attempt a per-user
-     * LRS query. We verify this by checking that clearing the cache causes
-     * different code to execute (the TinCanPHP library is invoked).
+     * When batch results are null, custom_completion should query the LRS for the user.
+     * The mock LRS records the query and answers with no statements, so the user is incomplete.
      */
-    #[\PHPUnit\Framework\Attributes\IgnoreDeprecations]
     public function test_batch_results_cleared(): void {
         $this->resetAfterTest();
 
@@ -107,33 +105,37 @@ final class check_completion_test extends \advanced_testcase {
         $cm = get_coursemodule_from_instance('tincanlaunch', $instance->id);
         $cminfo = \cm_info::create($cm);
 
-        // First, verify that batch results WORK (cache returns COMPLETE).
+        // First, verify that batch results WORK (cache returns COMPLETE) without asking the LRS.
+        $requests = [];
+        $lrs = new \GuzzleHttp\Handler\MockHandler();
+        \mod_tincanlaunch\local\lrs\client::set_test_handler(
+            function ($request, $options) use ($lrs, &$requests) {
+                $requests[] = $request;
+                return $lrs($request, $options);
+            }
+        );
         custom_completion::set_batch_results([$student->id => true]);
         $cc = new custom_completion($cminfo, $student->id);
         $this->assertEquals(COMPLETION_COMPLETE, $cc->get_state('tincancompletionverb'));
+        $this->assertCount(0, $requests);
 
-        // Now clear batch results — the same student should NOT get COMPLETE
-        // because the code will fall through to the per-user LRS path.
-        // The fake LRS will fail, so the result will be INCOMPLETE.
+        // Now clear batch results: the same student is checked against the LRS, which has no statements.
         custom_completion::set_batch_results(null);
+        $lrs->append(new \GuzzleHttp\Psr7\Response(200, [], json_encode(['statements' => [], 'more' => ''])));
 
         // Reset the settings cache so tincanlaunch_settings re-reads config.
         global $tincanlaunchsettings;
         $tincanlaunchsettings = null;
 
-        // The TinCanPHP library will throw an error when trying to contact
-        // the fake LRS. We catch this to confirm the fallback path ran.
         $cc2 = new custom_completion($cminfo, $student->id);
-        try {
-            $state = $cc2->get_state('tincancompletionverb');
-            // If no exception, the LRS query ran but returned no results.
-            $this->assertEquals(COMPLETION_INCOMPLETE, $state);
-        } catch (\Throwable $e) {
-            // The TinCanPHP library threw an error contacting the fake LRS.
-            // This confirms that clearing batch results causes the fallback
-            // per-user LRS query path to execute.
-            $this->assertStringContainsString('RemoteLRS', $e->getFile());
-        }
+        $this->assertEquals(COMPLETION_INCOMPLETE, $cc2->get_state('tincancompletionverb'));
+        \mod_tincanlaunch\local\lrs\client::set_test_handler(null);
+
+        $this->assertCount(1, $requests);
+        $this->assertSame('/endpoint/statements', $requests[0]->getUri()->getPath());
+        parse_str($requests[0]->getUri()->getQuery(), $query);
+        $this->assertSame('http://adlnet.gov/expapi/verbs/completed', $query['verb']);
+        $this->assertSame('mailto:' . $student->email, json_decode($query['agent'], true)['mbox']);
     }
 
     /**
