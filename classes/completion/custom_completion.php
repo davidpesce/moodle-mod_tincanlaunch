@@ -92,20 +92,21 @@ class custom_completion extends activity_custom_completion {
                 $tincanlaunch->tincanactivityid,
                 tincanlaunch_getactor($cm->instance, $user),
                 $tincanlaunch->tincanverbid,
-                $expiryrangestartdate
+                $expiryrangestartdate,
+                !tincanlaunch_use_global_lrs_settings($cm->instance)
             );
         }
 
         // Determine if the statement exists.
-        if (!empty($statementquery->content) && $statementquery->success) {
+        if (!empty($statementquery->content) && $statementquery->is_success()) {
             foreach ($statementquery->content as $statement) {
                 // Check if the statement activity id matches the launched activity URI.
-                $target = $statement->getTarget();
-                $objectid = $target->getId();
-                $objecttype = $target->getObjectType();
+                // An object without an objectType is an Activity.
+                $objectid = $statement['object']['id'] ?? null;
+                $objecttype = $statement['object']['objectType'] ?? 'Activity';
                 if ($objecttype == "Activity" && $tincanlaunch->tincanactivityid == $objectid) {
                     // If expiry is set, see if the timestamp is within expiry.
-                    $statementtimestamp = $statement->getTimestamp();
+                    $statementtimestamp = $statement['timestamp'] ?? null;
                     if ($expiryrangestartdate !== null && $expiryrangestartdate <= $statementtimestamp) {
                         $status = true;
                         break;

@@ -328,9 +328,11 @@ final class lib_test extends \advanced_testcase {
 
         $actor = tincanlaunch_getactor($instance->id);
 
-        $this->assertInstanceOf(\TinCan\Agent::class, $actor);
-        $this->assertEquals('mailto:' . $this->student->email, $actor->getMbox());
-        $this->assertEquals(fullname($this->student), $actor->getName());
+        $this->assertSame([
+            'objectType' => 'Agent',
+            'name' => fullname($this->student),
+            'mbox' => 'mailto:' . $this->student->email,
+        ], $actor);
     }
 
     /**
@@ -363,11 +365,8 @@ final class lib_test extends \advanced_testcase {
 
         $actor = tincanlaunch_getactor($instance->id);
 
-        $this->assertInstanceOf(\TinCan\Agent::class, $actor);
-        $account = $actor->getAccount();
-        $this->assertNotNull($account);
-        $this->assertEquals('https://myinstitution.example.com', $account->getHomePage());
-        $this->assertEquals('STUDENT001', $account->getName());
+        $this->assertSame(['name' => 'STUDENT001', 'homePage' => 'https://myinstitution.example.com'], $actor['account']);
+        $this->assertArrayNotHasKey('mbox', $actor);
     }
 
     /**
@@ -388,8 +387,8 @@ final class lib_test extends \advanced_testcase {
 
         $actor = tincanlaunch_getactor($instance->id, $this->teacher);
 
-        $this->assertInstanceOf(\TinCan\Agent::class, $actor);
-        $this->assertEquals(fullname($this->teacher), $actor->getName());
+        $this->assertSame('Agent', $actor['objectType']);
+        $this->assertEquals(fullname($this->teacher), $actor['name']);
     }
 
     /**
@@ -661,18 +660,17 @@ final class lib_test extends \advanced_testcase {
     /**
      * Test tincanlaunch_match_statement_to_user with mbox actor.
      */
-    #[\PHPUnit\Framework\Attributes\IgnoreDeprecations]
     public function test_match_statement_to_user_mbox(): void {
         $actormap = ['mailto:alice@example.com' => 10, 'mailto:bob@example.com' => 20];
 
-        $statement = new \TinCan\Statement([
+        $statement = [
             'actor' => [
                 'mbox' => 'mailto:alice@example.com',
                 'objectType' => 'Agent',
             ],
             'verb' => ['id' => 'http://adlnet.gov/expapi/verbs/completed'],
             'object' => ['id' => 'https://example.com/activity', 'objectType' => 'Activity'],
-        ]);
+        ];
 
         $result = tincanlaunch_match_statement_to_user($statement, $actormap);
         $this->assertEquals(10, $result);
@@ -681,11 +679,10 @@ final class lib_test extends \advanced_testcase {
     /**
      * Test tincanlaunch_match_statement_to_user with account actor.
      */
-    #[\PHPUnit\Framework\Attributes\IgnoreDeprecations]
     public function test_match_statement_to_user_account(): void {
         $actormap = ['https://myinstitution.example.com|STU001' => 10];
 
-        $statement = new \TinCan\Statement([
+        $statement = [
             'actor' => [
                 'account' => [
                     'homePage' => 'https://myinstitution.example.com',
@@ -695,7 +692,7 @@ final class lib_test extends \advanced_testcase {
             ],
             'verb' => ['id' => 'http://adlnet.gov/expapi/verbs/completed'],
             'object' => ['id' => 'https://example.com/activity', 'objectType' => 'Activity'],
-        ]);
+        ];
 
         $result = tincanlaunch_match_statement_to_user($statement, $actormap);
         $this->assertEquals(10, $result);
@@ -704,18 +701,17 @@ final class lib_test extends \advanced_testcase {
     /**
      * Test tincanlaunch_match_statement_to_user returns null for unknown actor.
      */
-    #[\PHPUnit\Framework\Attributes\IgnoreDeprecations]
     public function test_match_statement_to_user_unknown(): void {
         $actormap = ['mailto:alice@example.com' => 10];
 
-        $statement = new \TinCan\Statement([
+        $statement = [
             'actor' => [
                 'mbox' => 'mailto:unknown@example.com',
                 'objectType' => 'Agent',
             ],
             'verb' => ['id' => 'http://adlnet.gov/expapi/verbs/completed'],
             'object' => ['id' => 'https://example.com/activity', 'objectType' => 'Activity'],
-        ]);
+        ];
 
         $result = tincanlaunch_match_statement_to_user($statement, $actormap);
         $this->assertNull($result);

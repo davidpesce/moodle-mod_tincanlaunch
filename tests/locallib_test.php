@@ -21,133 +21,291 @@ defined('MOODLE_INTERNAL') || die();
 global $CFG;
 require_once($CFG->dirroot . '/mod/tincanlaunch/lib.php');
 require_once($CFG->dirroot . '/mod/tincanlaunch/locallib.php');
+require_once($CFG->dirroot . '/mod/tincanlaunch/tests/fixtures/mock_lrs.php');
 
 /**
- * Unit tests for the LRS document helpers in mod_tincanlaunch locallib.php.
+ * Unit tests for the plugin's LRS requests, against a mock LRS.
  *
  * @package    mod_tincanlaunch
  * @copyright  2026 David Pesce <david.pesce@exputo.com>
  * @license    http://www.gnu.org/copyleft/gpl.html GNU GPL v3 or later
- * @covers ::tincanlaunch_get_document_etag
  * @covers ::tincanlaunch_get_global_parameters_and_save_agentprofile
+ * @covers ::tincanlaunch_get_global_parameters_and_get_state
+ * @covers ::tincanlaunch_get_global_parameters_and_save_state
+ * @covers ::tincan_launched_statement
+ * @covers ::tincanlaunch_get_launch_url
+ * @covers ::tincanlaunch_get_creds_watershed
+ * @covers ::tincanlaunch_get_creds_learninglocker
+ * @covers ::tincanlaunch_get_statements
+ * @covers ::tincanlaunch_get_statements_batch
  */
 final class locallib_test extends \advanced_testcase {
-    /** @var string The ETag Yet Analytics SQL LRS sends with a 404 for a missing document. */
-    private const ETAG_ON_404 = '"5ba93c9db0cff93f52b521d7420e43f6eda2784f"';
+    use mock_lrs;
+
+    /** @var \stdClass The course. */
+    private $course;
+
+    /** @var \stdClass The learner. */
+    private $user;
+
+    /** @var \stdClass The tincanlaunch instance. */
+    private $tincanlaunch;
 
     /**
-     * Build the response TinCanPHP returns from a document GET.
-     *
-     * TinCanPHP retrieves documents with ignore404, so a 404 comes back as a success with an empty
-     * document, carrying whatever ETag header the LRS sent.
-     *
-     * @param int $status HTTP status of the GET.
-     * @param string|null $etag ETag header the LRS sent, if any.
-     * @return \TinCan\LRSResponse
+     * A course with an activity on the site's LRS, a learner, and the mock LRS.
      */
-    private static function document_response(int $status, ?string $etag): \TinCan\LRSResponse {
-        $doc = new \TinCan\AgentProfile(['id' => 'CMI5LearnerPreferences']);
-        if ($etag !== null) {
-            $doc->setEtag($etag);
-        }
-        $success = ($status >= 200 && $status < 300) || $status === 404;
-        return new \TinCan\LRSResponse($success, $doc, ['status' => $status]);
-    }
-
-    /**
-     * Data provider for test_get_document_etag.
-     *
-     * @return array
-     */
-    public static function get_document_etag_provider(): array {
-        return [
-            'Existing document' => [200, '"abc123"', '"abc123"'],
-            'Missing document, LRS sends an ETag (SQL LRS)' => [404, self::ETAG_ON_404, null],
-            'Missing document, no ETag' => [404, null, null],
-            'Existing document without an ETag' => [200, null, null],
-            'Server error' => [500, '"abc123"', null],
-        ];
-    }
-
-    /**
-     * Only an existing document's ETag is returned for use in If-Match.
-     *
-     * @dataProvider get_document_etag_provider
-     * @param int $status HTTP status of the GET.
-     * @param string|null $etag ETag header the LRS sent.
-     * @param string|null $expected Expected result.
-     */
-    #[\PHPUnit\Framework\Attributes\DataProvider('get_document_etag_provider')]
-    public function test_get_document_etag(int $status, ?string $etag, ?string $expected): void {
-        $this->assertSame($expected, tincanlaunch_get_document_etag(self::document_response($status, $etag)));
-    }
-
-    /**
-     * A response whose content is not a document has no ETag.
-     */
-    public function test_get_document_etag_without_document(): void {
-        $this->assertNull(tincanlaunch_get_document_etag(new \TinCan\LRSResponse(false, 'Error', ['status' => 500])));
-    }
-
-    /**
-     * Data provider for test_save_agentprofile_etag.
-     *
-     * @return array
-     */
-    public static function save_agentprofile_etag_provider(): array {
-        return [
-            'New profile, LRS sends an ETag with the 404 (#256)' => [404, self::ETAG_ON_404, null],
-            'New profile, no ETag with the 404' => [404, null, null],
-            'Existing profile is updated with its ETag' => [200, '"abc123"', '"abc123"'],
-        ];
-    }
-
-    /**
-     * Saving an agent profile only sends If-Match for a profile that exists.
-     *
-     * Without an etag option TinCanPHP sends If-None-Match: *, which creates the profile.
-     *
-     * @dataProvider save_agentprofile_etag_provider
-     * @param int $status HTTP status of the GET for the existing profile.
-     * @param string|null $etag ETag header the LRS sent with it.
-     * @param string|null $expected ETag expected in the save options, or null for none.
-     */
-    #[\PHPUnit\Framework\Attributes\DataProvider('save_agentprofile_etag_provider')]
-    public function test_save_agentprofile_etag(int $status, ?string $etag, ?string $expected): void {
+    protected function setUp(): void {
+        global $tincanlaunchsettings;
+        parent::setUp();
         $this->resetAfterTest();
-        $course = $this->getDataGenerator()->create_course();
-        $user = $this->getDataGenerator()->create_and_enrol($course, 'student');
-        $tincanlaunch = $this->getDataGenerator()->create_module('tincanlaunch', ['course' => $course->id]);
-        $this->setUser($user);
+        $tincanlaunchsettings = null;
 
-        $savedoptions = null;
-        $lrs = $this->getMockBuilder(\TinCan\RemoteLRS::class)
-            ->disableOriginalConstructor()
-            ->onlyMethods(['retrieveAgentProfile', 'saveAgentProfile'])
-            ->getMock();
-        $lrs->expects($this->once())
-            ->method('retrieveAgentProfile')
-            ->willReturn(self::document_response($status, $etag));
-        $lrs->expects($this->once())
-            ->method('saveAgentProfile')
-            ->willReturnCallback(function ($agent, $id, $content, $options = []) use (&$savedoptions) {
-                $savedoptions = $options;
-                return new \TinCan\LRSResponse(true, '', ['status' => 204]);
-            });
+        set_config('tincanlaunchlrsendpoint', 'https://lrs.example.com/xapi/', 'tincanlaunch');
+        set_config('tincanlaunchlrsauthentication', 1, 'tincanlaunch');
+        set_config('tincanlaunchlrslogin', 'key', 'tincanlaunch');
+        set_config('tincanlaunchlrspass', 'secret', 'tincanlaunch');
+        set_config('tincanlaunchlrsduration', 9000, 'tincanlaunch');
+        set_config('tincanlaunchcustomacchp', '', 'tincanlaunch');
+        set_config('tincanlaunchuseactoremail', 1, 'tincanlaunch');
+
+        $this->course = $this->getDataGenerator()->create_course(['fullname' => 'Safety 101', 'summary' => 'About safety']);
+        $this->user = $this->getDataGenerator()->create_and_enrol($this->course, 'student', ['email' => 'ann@example.com']);
+        $this->tincanlaunch = $this->getDataGenerator()->create_module('tincanlaunch', [
+            'course' => $this->course->id,
+            'tincanactivityid' => 'https://example.com/activity/1',
+            'tincanlaunchurl' => 'https://content.example.com/index.html',
+        ]);
+        $this->setUser($this->user);
+        $this->start_mock_lrs();
+    }
+
+    /**
+     * Put the network back.
+     */
+    protected function tearDown(): void {
+        global $tincanlaunchsettings;
+        $this->stop_mock_lrs();
+        $tincanlaunchsettings = null;
+        parent::tearDown();
+    }
+
+    /**
+     * The learner's agent, as sent to the LRS.
+     *
+     * @return array
+     */
+    private function agent(): array {
+        return ['objectType' => 'Agent', 'name' => fullname($this->user), 'mbox' => 'mailto:ann@example.com'];
+    }
+
+    /**
+     * A new agent profile is created with If-None-Match: *, even when the LRS's 404 has an ETag (#256).
+     */
+    public function test_save_agentprofile_new(): void {
+        $this->answer(404, '', ['ETag' => '"5ba93c9db0cff93f52b521d7420e43f6eda2784f"']);
+        $this->answer(204);
 
         $response = tincanlaunch_get_global_parameters_and_save_agentprofile(
             'CMI5LearnerPreferences',
             ['languagePreference' => 'en'],
-            $tincanlaunch,
-            $lrs
+            $this->tincanlaunch
         );
 
-        $this->assertSame(204, $response->httpResponse['status']);
-        $this->assertSame('application/json', $savedoptions['contentType']);
-        if ($expected === null) {
-            $this->assertArrayNotHasKey('etag', $savedoptions);
-        } else {
-            $this->assertSame($expected, $savedoptions['etag']);
-        }
+        $this->assertSame(204, $response->status);
+        $this->assertSame('GET', $this->request(0)->getMethod());
+        $this->assertSame('PUT', $this->request(1)->getMethod());
+        $this->assertSame('/xapi/agents/profile', $this->request(1)->getUri()->getPath());
+        $this->assertSame('CMI5LearnerPreferences', $this->query(1)['profileId']);
+        $this->assertSame($this->agent(), json_decode($this->query(1)['agent'], true));
+        $this->assertSame('*', $this->request(1)->getHeaderLine('If-None-Match'));
+        $this->assertFalse($this->request(1)->hasHeader('If-Match'));
+        $this->assertSame(['languagePreference' => 'en'], $this->body(1));
+    }
+
+    /**
+     * An existing agent profile is replaced with If-Match its ETag.
+     */
+    public function test_save_agentprofile_existing(): void {
+        $this->answer(200, ['languagePreference' => 'fr'], ['ETag' => '"abc"']);
+        $this->answer(204);
+
+        tincanlaunch_get_global_parameters_and_save_agentprofile(
+            'CMI5LearnerPreferences',
+            ['languagePreference' => 'en'],
+            $this->tincanlaunch
+        );
+
+        $this->assertSame('"abc"', $this->request(1)->getHeaderLine('If-Match'));
+        $this->assertFalse($this->request(1)->hasHeader('If-None-Match'));
+    }
+
+    /**
+     * The registrations state round trip launch.php makes: read, then write back with the read's ETag.
+     */
+    public function test_state_round_trip(): void {
+        $this->answer(404, '', ['ETag' => '"5ba93c9d"']);
+        $this->answer(204);
+        $key = tincanlaunch_get_registration_key();
+
+        $read = tincanlaunch_get_global_parameters_and_get_state($key, $this->tincanlaunch);
+        $this->assertSame(404, $read->status);
+        tincanlaunch_get_global_parameters_and_save_state(
+            ['r1' => ['created' => 'now']],
+            $key,
+            $read->get_etag(),
+            $this->tincanlaunch
+        );
+
+        $this->assertSame('/xapi/activities/state', $this->request(1)->getUri()->getPath());
+        $this->assertSame('https://example.com/activity/1', $this->query(1)['activityId']);
+        $this->assertSame($key, $this->query(1)['stateId']);
+        $this->assertFalse($this->request(1)->hasHeader('If-Match'));
+        $this->assertSame(['r1' => ['created' => 'now']], $this->body(1));
+    }
+
+    /**
+     * The launched statement is PUT under a new id, about the activity, in the course.
+     */
+    public function test_launched_statement(): void {
+        global $CFG;
+        $this->answer(204);
+
+        $response = tincan_launched_statement('22222222-2222-4222-8222-222222222222', $this->tincanlaunch, $this->course);
+
+        $this->assertSame(204, $response->status);
+        $statement = $this->body(0);
+        $this->assertSame('PUT', $this->request(0)->getMethod());
+        $this->assertSame($statement['id'], $this->query(0)['statementId']);
+        $uuid = '/^[0-9a-f]{8}-[0-9a-f]{4}-4[0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}$/';
+        $this->assertMatchesRegularExpression($uuid, $statement['id']);
+        $this->assertSame($this->agent(), $statement['actor']);
+        $this->assertSame('http://adlnet.gov/expapi/verbs/launched', $statement['verb']['id']);
+        $this->assertSame(['id' => 'https://example.com/activity/1', 'objectType' => 'Activity'], $statement['object']);
+        $this->assertSame('22222222-2222-4222-8222-222222222222', $statement['context']['registration']);
+        $this->assertSame([
+            'id' => $CFG->wwwroot . '/course/view.php?id=' . $this->course->id,
+            'objectType' => 'Activity',
+            'definition' => ['description' => ['en-US' => 'About safety'], 'name' => ['en-US' => 'Safety 101']],
+        ], $statement['context']['contextActivities']['parent'][0]);
+        $this->assertSame($CFG->wwwroot, $statement['context']['contextActivities']['grouping'][0]['id']);
+        $this->assertNotEmpty($statement['timestamp']);
+    }
+
+    /**
+     * The launch URL hands the content the endpoint, Basic auth, the learner's agent and the registration.
+     */
+    public function test_launch_url(): void {
+        $url = tincanlaunch_get_launch_url('22222222-2222-4222-8222-222222222222', $this->tincanlaunch);
+
+        $this->assertStringStartsWith('https://content.example.com/index.html?', $url);
+        parse_str(parse_url($url, PHP_URL_QUERY), $query);
+        $this->assertSame('https://lrs.example.com/xapi/', $query['endpoint']);
+        $this->assertSame('Basic ' . base64_encode('key:secret'), $query['auth']);
+        $this->assertSame($this->agent(), json_decode($query['actor'], true));
+        $this->assertStringStartsWith('{"objectType":"Agent","name":', $query['actor']);
+        $this->assertSame('22222222-2222-4222-8222-222222222222', $query['registration']);
+        $this->assertSame('https://example.com/activity/1', $query['activity_id']);
+        $this->assertCount(0, $this->requests);
+    }
+
+    /**
+     * Watershed credentials come from a session on the organization's activity provider.
+     */
+    public function test_creds_watershed(): void {
+        $this->answer(200, ['key' => 'wskey', 'secret' => 'wssecret']);
+
+        $creds = tincanlaunch_get_creds_watershed('login', 'pass', 'https://watershed.example.com/api/organizations/42/lrs/', 600);
+
+        $this->assertSame(['key' => 'wskey', 'secret' => 'wssecret'], $creds);
+        $this->assertSame(
+            'https://watershed.example.com/api/organizations/42/activity-providers/self/sessions',
+            (string) $this->request(0)->getUri()
+        );
+        $this->assertSame('POST', $this->request(0)->getMethod());
+        $this->assertSame('Basic ' . base64_encode('login:pass'), $this->request(0)->getHeaderLine('Authorization'));
+        $this->assertSame(['expireSeconds' => 600, 'scope' => 'xapi:all'], $this->body(0));
+
+        $this->answer(401, ['message' => 'Bad credentials']);
+        $this->expectException(\moodle_exception::class);
+        tincanlaunch_get_creds_watershed('login', 'wrong', 'https://watershed.example.com/api/organizations/42/lrs/', 600);
+    }
+
+    /**
+     * Learning Locker credentials are requested for the learner, the activity and the registration.
+     */
+    public function test_creds_learninglocker(): void {
+        $this->answer(200, ['key' => 'llkey', 'secret' => 'llsecret']);
+
+        $creds = tincanlaunch_get_creds_learninglocker(
+            'key',
+            'secret',
+            'https://ll.example.com/data/xAPI/',
+            new \DateTime('2030-01-01T00:00:00+00:00'),
+            '22222222-2222-4222-8222-222222222222',
+            $this->tincanlaunch
+        );
+
+        $this->assertSame(['key' => 'llkey', 'secret' => 'llsecret'], $creds['contents']);
+        $this->assertSame('https://ll.example.com/data/xAPI/Basic/request', (string) $this->request(0)->getUri());
+        $body = $this->body(0);
+        $this->assertSame(
+            ['objectType' => 'Person', 'name' => [fullname($this->user)], 'mbox' => ['mailto:ann@example.com']],
+            $body['actors']
+        );
+        $this->assertSame(['https://example.com/activity/1'], $body['activity']);
+        $this->assertStringContainsString('"auth":{}', (string) $this->request(0)->getBody());
+        $this->assertSame('2030-01-01T00:00:00+00:00', $body['expiry']);
+    }
+
+    /**
+     * A learner's statement query asks for their statements about the activity itself, every page.
+     */
+    public function test_get_statements(): void {
+        $this->answer(200, ['statements' => [['id' => 's1']], 'more' => '/xapi/statements?more=p2']);
+        $this->answer(200, ['statements' => [['id' => 's2']], 'more' => '']);
+
+        $response = tincanlaunch_get_statements(
+            'https://lrs.example.com/xapi/',
+            'key',
+            'secret',
+            '1.0.0',
+            'https://example.com/activity/1',
+            $this->agent(),
+            'http://adlnet.gov/expapi/verbs/completed',
+            '2026-01-01T00:00:00+00:00'
+        );
+
+        $this->assertTrue($response->is_success());
+        $this->assertSame(['s1', 's2'], array_column($response->content, 'id'));
+        $query = $this->query(0);
+        $this->assertSame('https://example.com/activity/1', $query['activity']);
+        $this->assertSame('http://adlnet.gov/expapi/verbs/completed', $query['verb']);
+        $this->assertSame($this->agent(), json_decode($query['agent'], true));
+        $this->assertSame('false', $query['related_activities']);
+        $this->assertSame('ids', $query['format']);
+        $this->assertSame('2026-01-01T00:00:00+00:00', $query['since']);
+    }
+
+    /**
+     * The batch query asks for every learner's statements, in canonical format.
+     */
+    public function test_get_statements_batch(): void {
+        $this->answer(200, ['statements' => [], 'more' => '']);
+
+        $response = tincanlaunch_get_statements_batch(
+            'https://lrs.example.com/xapi/',
+            'key',
+            'secret',
+            '1.0.0',
+            'https://example.com/activity/1',
+            'http://adlnet.gov/expapi/verbs/completed'
+        );
+
+        $this->assertSame([], $response->content);
+        $query = $this->query(0);
+        $this->assertArrayNotHasKey('agent', $query);
+        $this->assertArrayNotHasKey('since', $query);
+        $this->assertSame('canonical', $query['format']);
+        $this->assertSame('false', $query['related_activities']);
     }
 }

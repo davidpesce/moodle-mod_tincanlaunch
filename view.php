@@ -58,11 +58,10 @@ $getregistrationdatafromlrsstate = tincanlaunch_get_global_parameters_and_get_st
     tincanlaunch_get_registration_key()
 );
 
-$statuscode = $getregistrationdatafromlrsstate->httpResponse['status'];
+$statuscode = $getregistrationdatafromlrsstate->status;
 
 // Generate a registration id for any new attempt.
-$tincanphputil = new \TinCan\Util();
-$newregistrationid = $tincanphputil->getUUID();
+$newregistrationid = \core\uuid::generate();
 
 // Evaluate the LRS status code.
 if ($statuscode != 200 && $statuscode != 404) {
@@ -71,7 +70,7 @@ if ($statuscode != 200 && $statuscode != 404) {
     throw new \moodle_exception('tincanlaunch_notavailable', 'tincanlaunch');
 } else if ($statuscode == 200) {
     // Registration data found on LRS.
-    $registrationdatafromlrs = json_decode($getregistrationdatafromlrsstate->content->getContent(), true);
+    $registrationdatafromlrs = $getregistrationdatafromlrsstate->json();
     $simplifiedregid = '';
 
     foreach ($registrationdatafromlrs as $key => $item) {

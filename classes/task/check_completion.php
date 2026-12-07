@@ -127,10 +127,11 @@ class check_completion extends \core\task\scheduled_task {
                 $settings['tincanlaunchlrsversion'],
                 $tincanlaunch->tincanactivityid,
                 $tincanlaunch->tincanverbid,
-                $since
+                $since,
+                !tincanlaunch_use_global_lrs_settings($cm->instance)
             );
 
-            if ($statementsresponse->success == false) {
+            if (!$statementsresponse->is_success()) {
                 mtrace('  ERROR: LRS query failed, skipping module.');
                 $lrserror = true;
                 continue;
@@ -151,19 +152,19 @@ class check_completion extends \core\task\scheduled_task {
             $batchresults = [];
             $statements = is_array($statementsresponse->content) ? $statementsresponse->content : [];
             foreach ($statements as $statement) {
-                $target = $statement->getTarget();
-                if ($target === null) {
+                if (!isset($statement['object']) || !is_array($statement['object'])) {
                     continue;
                 }
-                $objectid = $target->getId();
-                $objecttype = $target->getObjectType();
+                // An object without an objectType is an Activity.
+                $objectid = $statement['object']['id'] ?? null;
+                $objecttype = $statement['object']['objectType'] ?? 'Activity';
                 if ($objecttype !== "Activity" || $tincanlaunch->tincanactivityid !== $objectid) {
                     continue;
                 }
 
                 // Check expiry on the statement timestamp.
                 if ($expiryrangestartdate !== null) {
-                    $statementtimestamp = $statement->getTimestamp();
+                    $statementtimestamp = $statement['timestamp'] ?? null;
                     if ($statementtimestamp < $expiryrangestartdate) {
                         continue;
                     }
@@ -233,16 +234,8 @@ class check_completion extends \core\task\scheduled_task {
                         continue;
                     }
 
-                    $result = $statement->getResult();
-                    if ($result === null) {
-                        continue;
-                    }
-                    $score = $result->getScore();
-                    if ($score === null) {
-                        continue;
-                    }
-                    $scaled = $score->getScaled();
-                    if ($scaled === null) {
+                    $scaled = $statement['result']['score']['scaled'] ?? null;
+                    if (!is_numeric($scaled)) {
                         continue;
                     }
 
