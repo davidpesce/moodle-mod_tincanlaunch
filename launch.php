@@ -28,6 +28,10 @@ namespace mod_tincanlaunch;
 require_once(__DIR__ . '/../../config.php');
 require('header.php'); // Includes lib.php, locallib.php, params, and require_login().
 
+if (!tincanlaunch_can_launch()) {
+    throw new \moodle_exception('guestnolaunch', 'tincanlaunch');
+}
+
 // The registration id goes into the LRS state document and the launch URL, so only a UUID is accepted,
 // and only from the activity page (a launch writes to the LRS for the user).
 $registrationid = required_param('launchform_registration', PARAM_ALPHANUMEXT);
