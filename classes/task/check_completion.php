@@ -53,7 +53,7 @@ class check_completion extends \core\task\scheduled_task {
      * Perform the scheduled task.
      */
     public function execute() {
-        global $DB, $tincanlaunchsettings;
+        global $DB;
 
         $runstarttime = (new \DateTime('now', new \DateTimeZone('UTC')))->format('c');
         $lastsince = get_config('tincanlaunch', 'cron_last_successful_run');
@@ -64,8 +64,8 @@ class check_completion extends \core\task\scheduled_task {
         $courses = [];
 
         foreach ($modules as $tincanlaunch) {
-            // Reset the settings cache so each module gets its own LRS settings.
-            $tincanlaunchsettings = null;
+            // Read each module's LRS settings fresh: they may have changed since an earlier run in this process.
+            tincanlaunch_reset_settings_cache();
 
             mtrace('Checking module id ' . $tincanlaunch->id . '.');
             $cm = $DB->get_record(
@@ -128,7 +128,7 @@ class check_completion extends \core\task\scheduled_task {
                 $tincanlaunch->tincanactivityid,
                 $tincanlaunch->tincanverbid,
                 $since,
-                !tincanlaunch_use_global_lrs_settings($cm->instance)
+                !empty($settings['tincanlaunchoverride'])
             );
 
             if (!$statementsresponse->is_success()) {

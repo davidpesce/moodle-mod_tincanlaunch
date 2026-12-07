@@ -168,6 +168,14 @@ final class backup_restore_test extends \advanced_testcase {
         $file->extract_to_pathname($fp, $tempdir);
         $bc->destroy();
 
+        // The activity's LRS key and secret are not in the backup.
+        $activityxml = glob($tempdir . '/activities/tincanlaunch_*/tincanlaunch.xml');
+        $this->assertCount(1, $activityxml);
+        $activityxml = file_get_contents($activityxml[0]);
+        $this->assertStringContainsString('https://custom-lrs.example.com/endpoint/', $activityxml);
+        $this->assertStringNotContainsString('customkey', $activityxml);
+        $this->assertStringNotContainsString('customsecret', $activityxml);
+
         $newcourseid = \restore_dbops::create_new_course(
             $course->fullname . ' (restored)',
             $course->shortname . '_restored2',
@@ -198,8 +206,8 @@ final class backup_restore_test extends \advanced_testcase {
         $this->assertNotFalse($restoredlrs);
         $this->assertEquals('https://custom-lrs.example.com/endpoint/', $restoredlrs->lrsendpoint);
         $this->assertEquals(1, $restoredlrs->lrsauthentication);
-        $this->assertEquals('customkey', $restoredlrs->lrslogin);
-        $this->assertEquals('customsecret', $restoredlrs->lrspass);
+        $this->assertSame('', $restoredlrs->lrslogin);
+        $this->assertSame('', $restoredlrs->lrspass);
         $this->assertEquals(5000, $restoredlrs->lrsduration);
         $this->assertEquals('https://myschool.example.com', $restoredlrs->customacchp);
         $this->assertEquals(0, $restoredlrs->useactoremail);

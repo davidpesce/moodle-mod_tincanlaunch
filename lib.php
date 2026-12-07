@@ -49,9 +49,6 @@ function tincanlaunch_get_registration_key() {
 // SCORM library from the SCORM module. Required for its xml2Array class by tincanlaunch_process_new_package.
 require_once($CFG->dirroot . '/mod/scorm/datamodels/scormlib.php');
 
-global $tincanlaunchsettings;
-$tincanlaunchsettings = null;
-
 // Moodle Core API.
 
 /**
@@ -120,6 +117,7 @@ function tincanlaunch_add_instance($tincanlaunch, $mform = null) {
     }
 
     tincanlaunch_grade_item_update($tincanlaunch);
+    tincanlaunch_reset_settings_cache();
 
     return $tincanlaunch->id;
 }
@@ -165,6 +163,10 @@ function tincanlaunch_update_instance($tincanlaunch, $mform = null) {
         } else {
             // If it does exist, update it.
             $tincanlaunchlrs->id = $tincanlaunchlrsid;
+            // The form never shows the stored secret: an empty field keeps it.
+            if ((string) $tincanlaunchlrs->lrspass === '') {
+                unset($tincanlaunchlrs->lrspass);
+            }
 
             if (!$DB->update_record('tincanlaunch_lrs', $tincanlaunchlrs)) {
                 return false;
@@ -182,6 +184,7 @@ function tincanlaunch_update_instance($tincanlaunch, $mform = null) {
     }
 
     tincanlaunch_grade_item_update($tincanlaunch);
+    tincanlaunch_reset_settings_cache();
 
     return true;
 }
@@ -240,8 +243,8 @@ function tincanlaunch_build_lrs_settings(stdClass $tincanlaunch) {
     $tincanlaunchlrs->useactoremail = $tincanlaunch->tincanlaunchuseactoremail;
     $tincanlaunchlrs->lrsduration = $tincanlaunch->tincanlaunchlrsduration;
     $tincanlaunchlrs->tincanlaunchid = $tincanlaunch->instance;
-    $tincanlaunchlrs->lrslogin = $tincanlaunch->tincanlaunchlrslogin;
-    $tincanlaunchlrs->lrspass = $tincanlaunch->tincanlaunchlrspass;
+    $tincanlaunchlrs->lrslogin = $tincanlaunch->tincanlaunchlrslogin ?? '';
+    $tincanlaunchlrs->lrspass = $tincanlaunch->tincanlaunchlrspass ?? '';
 
     return $tincanlaunchlrs;
 }
@@ -273,6 +276,7 @@ function tincanlaunch_delete_instance($id) {
     }
 
     $DB->delete_records('tincanlaunch', ['id' => $tincanlaunch->id]);
+    tincanlaunch_reset_settings_cache();
 
     return true;
 }
@@ -902,14 +906,23 @@ function tincanlaunch_getactor($instance, $user = false) {
 /**
  * Returns the LRS settings relating to a Tin Can Launch module instance
  *
+ * The settings are cached for the request, per instance: a course page computes completion for
+ * every activity in one request, and each must use its own LRS.
+ *
  * @param string $instance The Moodle id for the Tin Can module instance.
- * @return array LRS settings to use
+ * @param bool $reset Empty the cache (all instances) instead of returning settings.
+ * @return array|null LRS settings to use. 'tincanlaunchoverride' is true when they are the activity's own.
  */
-function tincanlaunch_settings($instance) {
-    global $DB, $tincanlaunchsettings;
+function tincanlaunch_settings($instance, bool $reset = false) {
+    global $DB;
+    static $cache = [];
 
-    if (!is_null($tincanlaunchsettings)) {
-        return $tincanlaunchsettings;
+    if ($reset) {
+        $cache = [];
+        return null;
+    }
+    if (isset($cache[$instance])) {
+        return $cache[$instance];
     }
 
     $expresult = [];
@@ -919,7 +932,8 @@ function tincanlaunch_settings($instance) {
     $activitysettings = $DB->get_record('tincanlaunch_lrs', $conditions, $fields, $strictness);
 
     // If global settings are not used, retrieve activity settings.
-    if (!tincanlaunch_use_global_lrs_settings($instance)) {
+    $override = !tincanlaunch_use_global_lrs_settings($instance);
+    if ($override) {
         $expresult['tincanlaunchlrsendpoint'] = $activitysettings->lrsendpoint;
         $expresult['tincanlaunchlrsauthentication'] = $activitysettings->lrsauthentication;
         $expresult['tincanlaunchlrslogin'] = $activitysettings->lrslogin;
@@ -936,9 +950,19 @@ function tincanlaunch_settings($instance) {
     }
 
     $expresult['tincanlaunchlrsversion'] = '1.0.0';
+    $expresult['tincanlaunchoverride'] = $override;
 
-    $tincanlaunchsettings = $expresult;
+    $cache[$instance] = $expresult;
     return $expresult;
+}
+
+/**
+ * Empty the per-request cache of LRS settings, after settings change.
+ *
+ * @return void
+ */
+function tincanlaunch_reset_settings_cache(): void {
+    tincanlaunch_settings(0, true);
 }
 
 /**

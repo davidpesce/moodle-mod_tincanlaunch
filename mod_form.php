@@ -149,7 +149,8 @@ class mod_tincanlaunch_mod_form extends moodleform_mod {
         $mform->setType('tincanlaunchlrslogin', PARAM_TEXT);
         $mform->addRule('tincanlaunchlrslogin', get_string('maximumchars', '', 255), 'maxlength', 255, 'client');
         $mform->addHelpButton('tincanlaunchlrslogin', 'tincanlaunchlrslogin', 'tincanlaunch');
-        $mform->setDefault('tincanlaunchlrslogin', $cfgtincanlaunch->tincanlaunchlrslogin);
+        // The site's LRS key and secret are never sent to the browser: an activity that unlocks the defaults
+        // sets its own.
         $mform->disabledIf('tincanlaunchlrslogin', 'overridedefaults');
 
         // Add basic authorisation pass.
@@ -162,7 +163,6 @@ class mod_tincanlaunch_mod_form extends moodleform_mod {
         $mform->setType('tincanlaunchlrspass', PARAM_TEXT);
         $mform->addRule('tincanlaunchlrspass', get_string('maximumchars', '', 255), 'maxlength', 255, 'client');
         $mform->addHelpButton('tincanlaunchlrspass', 'tincanlaunchlrspass', 'tincanlaunch');
-        $mform->setDefault('tincanlaunchlrspass', $cfgtincanlaunch->tincanlaunchlrspass);
         $mform->disabledIf('tincanlaunchlrspass', 'overridedefaults');
 
         // Duration.
@@ -336,7 +336,8 @@ class mod_tincanlaunch_mod_form extends moodleform_mod {
                 $defaultvalues['tincanlaunchuseactoremail'] = $tincanlaunchlrs->useactoremail;
                 $defaultvalues['tincanlaunchlrsduration'] = $tincanlaunchlrs->lrsduration;
                 $defaultvalues['tincanlaunchlrslogin'] = $tincanlaunchlrs->lrslogin;
-                $defaultvalues['tincanlaunchlrspass'] = $tincanlaunchlrs->lrspass;
+                // The stored secret is not shown: the field is left empty, which keeps it on save.
+                $defaultvalues['tincanlaunchlrspass'] = '';
             }
         }
 
@@ -411,6 +412,21 @@ class mod_tincanlaunch_mod_form extends moodleform_mod {
     }
 
     /**
+     * Does this activity already have its own LRS secret stored?
+     *
+     * @return bool
+     */
+    private function has_stored_lrs_secret(): bool {
+        global $DB;
+        $instance = $this->get_instance();
+        if (empty($instance)) {
+            return false;
+        }
+        $secret = $DB->get_field('tincanlaunch_lrs', 'lrspass', ['tincanlaunchid' => $instance]);
+        return $secret !== false && $secret !== '';
+    }
+
+    /**
      * Perform minimal validation on the settings form
      * @param array $data
      * @param array $files
@@ -428,6 +444,16 @@ class mod_tincanlaunch_mod_form extends moodleform_mod {
             }
             if (empty($data['tincanactivityid'])) {
                 $errors['tincanactivityid'] = get_string('erroractivityidempty', 'tincanlaunch');
+            }
+        }
+
+        // An activity with its own LRS needs its own key, and a secret unless one is already stored.
+        if (!empty($data['overridedefaults'])) {
+            if (trim($data['tincanlaunchlrslogin'] ?? '') === '') {
+                $errors['tincanlaunchlrslogin'] = get_string('errorlrsloginempty', 'tincanlaunch');
+            }
+            if (trim($data['tincanlaunchlrspass'] ?? '') === '' && !$this->has_stored_lrs_secret()) {
+                $errors['tincanlaunchlrspass'] = get_string('errorlrspassempty', 'tincanlaunch');
             }
         }
 

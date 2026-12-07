@@ -29,6 +29,9 @@ use Psr\Http\Message\ResponseInterface;
  * @license    http://www.gnu.org/copyleft/gpl.html GNU GPL v3 or later
  */
 class client {
+    /** @var int The most pages of a statement query that are fetched. */
+    const MAX_STATEMENT_PAGES = 50;
+
     /** @var callable|null Guzzle handler that replaces the network in unit tests. */
     private static $testhandler = null;
 
@@ -84,7 +87,7 @@ class client {
             $settings['tincanlaunchlrslogin'],
             $settings['tincanlaunchlrspass'],
             $settings['tincanlaunchlrsversion'],
-            !tincanlaunch_use_global_lrs_settings($instanceid)
+            !empty($settings['tincanlaunchoverride'])
         );
     }
 
@@ -298,6 +301,7 @@ class client {
     public function get_statements(array $params): response {
         $response = $this->xapi_request('GET', 'statements', $params);
         $statements = [];
+        $pages = 0;
         while (true) {
             if (!$response->is_success()) {
                 return $response;
@@ -312,7 +316,17 @@ class client {
             if (empty($page['more'])) {
                 break;
             }
-            $response = $this->send_xapi('GET', $this->resolve_more($page['more']));
+            if (++$pages >= self::MAX_STATEMENT_PAGES) {
+                debugging('The LRS returned more than ' . self::MAX_STATEMENT_PAGES
+                    . ' pages of statements; the rest were not fetched.', DEBUG_DEVELOPER);
+                break;
+            }
+            $next = is_string($page['more']) ? $this->resolve_more($page['more']) : null;
+            if ($next === null) {
+                // The LRS credentials go with every request: they are only sent back to the LRS.
+                return new response(0, 'The LRS returned a "more" link to another host.');
+            }
+            $response = $this->send_xapi('GET', $next);
         }
         $response->content = $statements;
         return $response;
@@ -322,15 +336,37 @@ class client {
      * The URL of a "more" link, which the xAPI gives relative to the LRS's host.
      *
      * @param string $more The more link.
-     * @return string
+     * @return string|null The URL, or null if it points anywhere but the LRS's own scheme, host and port.
      */
-    private function resolve_more(string $more): string {
-        if (preg_match('~^https?://~i', $more)) {
-            return $more;
+    private function resolve_more(string $more): ?string {
+        $origin = self::origin($this->endpoint);
+        if (preg_match('~^[a-z][a-z0-9+.-]*:~i', $more)) {
+            // An absolute link: only to the endpoint's own origin. A relative one cannot leave it.
+            return ($origin !== null && self::origin($more) === $origin) ? $more : null;
         }
-        $parts = parse_url($this->endpoint);
-        $origin = $parts['scheme'] . '://' . $parts['host'] . (isset($parts['port']) ? ':' . $parts['port'] : '');
+        if ($origin === null) {
+            return null;
+        }
         return $origin . '/' . ltrim($more, '/');
+    }
+
+    /**
+     * The scheme, host and port of an http(s) URL, normalised for comparison.
+     *
+     * @param string $url The URL.
+     * @return string|null "scheme://host:port", or null if it is not an http(s) URL with a host.
+     */
+    private static function origin(string $url): ?string {
+        $parts = parse_url($url);
+        if (!is_array($parts) || empty($parts['host']) || isset($parts['user']) || isset($parts['pass'])) {
+            return null;
+        }
+        $scheme = strtolower($parts['scheme'] ?? '');
+        if ($scheme !== 'http' && $scheme !== 'https') {
+            return null;
+        }
+        $port = $parts['port'] ?? ($scheme === 'https' ? 443 : 80);
+        return $scheme . '://' . strtolower($parts['host']) . ':' . $port;
     }
 
     /**

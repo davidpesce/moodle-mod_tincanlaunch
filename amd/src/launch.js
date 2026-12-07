@@ -110,7 +110,8 @@ const launchExperience = (registrationid) => {
     let completionspan = $("<span>").attr("id", "tincanlaunch_completioncheck");
     $(SELECTORS.STATUSDIV).append(statuspara, completionspan);
 
-    const spawnedWindow = window.open('launch.php?launchform_registration=' + registrationid + '&id=' + id);
+    const spawnedWindow = window.open('launch.php?launchform_registration=' + encodeURIComponent(registrationid)
+        + '&id=' + encodeURIComponent(id) + '&sesskey=' + M.cfg.sesskey);
 
     // Check every second to see if the spawned window was closed.
     const checkWindow = setInterval(() => {

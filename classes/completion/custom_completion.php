@@ -93,7 +93,7 @@ class custom_completion extends activity_custom_completion {
                 tincanlaunch_getactor($cm->instance, $user),
                 $tincanlaunch->tincanverbid,
                 $expiryrangestartdate,
-                !tincanlaunch_use_global_lrs_settings($cm->instance)
+                !empty($tincanlaunchsettings['tincanlaunchoverride'])
             );
         }
 

@@ -54,7 +54,8 @@ if ($ADMIN->fulltree) {
         'tincanlaunch/tincanlaunchlrsauthentication',
         get_string('tincanlaunchlrsauthentication', 'tincanlaunch'),
         get_string('tincanlaunchlrsauthentication_help', 'tincanlaunch') . '<br/>'
-            . get_string('tincanlaunchlrsauthentication_watershedhelp', 'tincanlaunch'),
+            . get_string('tincanlaunchlrsauthentication_watershedhelp', 'tincanlaunch') . '<br/>'
+            . get_string('tincanlaunchlrsauthentication_nonewarning', 'tincanlaunch'),
         1,
         $options
     );
@@ -68,7 +69,7 @@ if ($ADMIN->fulltree) {
     );
     $settings->add($setting);
 
-    $setting = new admin_setting_configtext(
+    $setting = new admin_setting_configpasswordunmask(
         'tincanlaunch/tincanlaunchlrspass',
         get_string('tincanlaunchlrspass', 'tincanlaunch'),
         get_string('tincanlaunchlrspass_help', 'tincanlaunch'),
