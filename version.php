@@ -29,7 +29,7 @@ defined('MOODLE_INTERNAL') || die();
 
 $plugin->version   = 2026022502;      // The current module version (Date: YYYYMMDDXX).
 $plugin->requires  = 2024100700;      // Requires Moodle 4.5.
-$plugin->supported = [405, 501];      // Supported Moodle versions.
+$plugin->supported = [405, 503];      // Supported Moodle versions.
 $plugin->component = 'mod_tincanlaunch'; // To check on upgrade, that module sits in correct place.
 $plugin->maturity  = MATURITY_ALPHA;
 $plugin->release   = 'v2.0.0-alpha';

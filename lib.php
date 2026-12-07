@@ -165,7 +165,8 @@ function tincanlaunch_update_instance($tincanlaunch, $mform = null) {
             if (!$DB->insert_record('tincanlaunch_lrs', $tincanlaunchlrs)) {
                 return false;
             }
-        } else { // If it does exist, update it.
+        } else {
+            // If it does exist, update it.
             $tincanlaunchlrs->id = $tincanlaunchlrsid;
 
             if (!$DB->update_record('tincanlaunch_lrs', $tincanlaunchlrs)) {
@@ -495,7 +496,8 @@ function tincanlaunch_pluginfile($course, $cm, $context, $filearea, $args, $forc
     $storedfile = $fs->get_file($context->id, 'mod_tincanlaunch', $filearea, 0, '/' . $filepath . '/', $filename);
 
     if (!$storedfile || $storedfile->is_directory()) {
-        if ($filearea === 'content') { // Return file not found straight away to improve performance.
+        if ($filearea === 'content') {
+            // Return file not found straight away to improve performance.
             send_header_404();
             return false;
         }
@@ -937,7 +939,8 @@ function tincanlaunch_settings($instance) {
         $expresult['tincanlaunchcustomacchp'] = $activitysettings->customacchp;
         $expresult['tincanlaunchuseactoremail'] = $activitysettings->useactoremail;
         $expresult['tincanlaunchlrsduration'] = $activitysettings->lrsduration;
-    } else { // Use global lrs settings.
+    } else {
+        // Use global lrs settings.
         $result = $DB->get_records('config_plugins', ['plugin' => 'tincanlaunch']);
         foreach ($result as $value) {
             $expresult[$value->name] = $value->value;

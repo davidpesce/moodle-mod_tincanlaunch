@@ -78,7 +78,8 @@ if (is_null($registrationdata)) {
 } else if (array_key_exists($registrationid, $registrationdata)) {
     // Else if the registration exists update the lastlaunched date.
     $registrationdata[$registrationid]["lastlaunched"] = $datenow;
-} else { // Push the new data on the end.
+} else {
+    // Push the new data on the end.
     $registrationdata[$registrationid] = $registrationdataforthisattempt[$registrationid];
 }
 
