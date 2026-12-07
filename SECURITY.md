@@ -43,7 +43,6 @@ Security fixes are provided for the current major release line. Older versions m
 
 - Vulnerabilities in Moodle core — please report these to the [Moodle security team](https://moodledev.io/general/development/process/security)
 - Vulnerabilities in a specific Learning Record Store (LRS) the plugin is configured to send to — please report to the LRS vendor
-- Vulnerabilities in bundled third-party libraries (see [`thirdpartylibs.xml`](./thirdpartylibs.xml) and `composer.lock`) — please report to the upstream project. We still appreciate a heads-up so we can update the dependency.
 - Findings from automated scanners without a demonstrated exploit
 - Social engineering, physical attacks, or attacks requiring privileged access already granted by a Moodle administrator
 

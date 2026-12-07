@@ -28,8 +28,6 @@
  * @license    http://www.gnu.org/copyleft/gpl.html GNU GPL v3 or later
  */
 
-defined('MOODLE_INTERNAL') || die();
-
 /** @var string Default LRS State API key for storing registration data. */
 define('TINCANLAUNCH_STATE_REGISTRATIONS_KEY_DEFAULT', 'http://tincanapi.co.uk/stateapikeys/registrations');
 
@@ -45,9 +43,6 @@ function tincanlaunch_get_registration_key() {
     }
     return TINCANLAUNCH_STATE_REGISTRATIONS_KEY_DEFAULT;
 }
-
-// SCORM library from the SCORM module. Required for its xml2Array class by tincanlaunch_process_new_package.
-require_once($CFG->dirroot . '/mod/scorm/datamodels/scormlib.php');
 
 // Moodle Core API.
 
@@ -565,6 +560,8 @@ It looks like the standard Quiz module does that same thing, so I don't feel so 
  */
 function tincanlaunch_process_new_package($tincanlaunch) {
     global $DB, $CFG;
+    // The SCORM module's xml2Array class reads the package's tincan.xml.
+    require_once($CFG->dirroot . '/mod/scorm/datamodels/scormlib.php');
 
     $cmid = $tincanlaunch->coursemodule;
     $context = context_module::instance($cmid);
