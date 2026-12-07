@@ -23,6 +23,7 @@
 
 import $ from 'jquery';
 import * as Str from 'core/str';
+import Url from 'core/url';
 
 let id = '';
 let cid = '';
@@ -77,24 +78,24 @@ export const init = (courseid) => {
             $(this).attr('class', 'btn btn-primary');
         });
 
-        // Add details to new attempt link.
-        let newregistrationid = $(SELECTORS.NEW_ATTEMPT_LINK).attr('id').substring(28);
-        $(SELECTORS.NEW_ATTEMPT_LINK).attr('tabindex', '0');
+        // Add details to the new attempt link, which a single-registration activity with a registration does not have.
+        const newattemptlink = $(SELECTORS.NEW_ATTEMPT_LINK);
+        if (newattemptlink.length) {
+            const newregistrationid = newattemptlink.attr('id').substring(28);
+            newattemptlink.attr('tabindex', '0');
 
-        $(SELECTORS.NEW_ATTEMPT_LINK).on("click", function() {
-            launchExperience(newregistrationid);
-        });
+            newattemptlink.on("click", function() {
+                launchExperience(newregistrationid);
+            });
 
-        $(SELECTORS.NEW_ATTEMPT_LINK).on("keyup", function(e) {
-            keyTest(e.key, newregistrationid);
-        });
+            newattemptlink.on("keyup", function(e) {
+                keyTest(e.key, newregistrationid);
+            });
+        }
     }
-
-    // Periodically check completion
-    setInterval(function() {
-        $(SELECTORS.COMPLETION_CHECK).load('completion_check.php?id=' + id);
-    }, 30000);
 };
+
+const courseUrl = () => Url.relativeUrl('/course/view.php', {id: cid});
 
 const keyTest = (keycode, registrationid) => {
     if (keycode === 'Enter' || keycode === ' ') {
@@ -103,6 +104,13 @@ const keyTest = (keycode, registrationid) => {
 };
 
 const launchExperience = (registrationid) => {
+    const spawnedWindow = window.open('launch.php?launchform_registration=' + encodeURIComponent(registrationid)
+        + '&id=' + encodeURIComponent(id) + '&sesskey=' + M.cfg.sesskey);
+    if (!spawnedWindow) {
+        // A popup blocker stopped the launch: leave the page as it is, so the learner can allow it and try again.
+        return;
+    }
+
     // Add status para.
     let statuspara = $("<p></p>").attr("id", "tincanlaunch_status_para");
 
@@ -110,23 +118,26 @@ const launchExperience = (registrationid) => {
     let completionspan = $("<span>").attr("id", "tincanlaunch_completioncheck");
     $(SELECTORS.STATUSDIV).append(statuspara, completionspan);
 
-    const spawnedWindow = window.open('launch.php?launchform_registration=' + encodeURIComponent(registrationid)
-        + '&id=' + encodeURIComponent(id) + '&sesskey=' + M.cfg.sesskey);
+    // Check completion while the content is open; the final check runs when its window closes.
+    const checkCompletion = setInterval(() => {
+        $(SELECTORS.COMPLETION_CHECK).load('completion_check.php?id=' + encodeURIComponent(id));
+    }, 30000);
 
     // Check every second to see if the spawned window was closed.
     const checkWindow = setInterval(() => {
         if (spawnedWindow.closed) {
             window.console.log('xAPI content window was closed.');
             clearInterval(checkWindow); // Stop checking for window closure
+            clearInterval(checkCompletion);
 
             // Perform a final completion check.
-            $(SELECTORS.COMPLETION_CHECK).load('completion_check.php?id=' + id);
+            $(SELECTORS.COMPLETION_CHECK).load('completion_check.php?id=' + encodeURIComponent(id));
 
             // Redirect to the course page.
             if (simplifiedlaunch) {
-                window.location.href = "/course/view.php?id=" + cid;
+                window.location.href = courseUrl();
             } else {
-                window.location.href = "view.php?id=" + id;
+                window.location.href = Url.relativeUrl('/mod/tincanlaunch/view.php', {id: id});
             }
         }
     }, 1000);
@@ -155,12 +166,8 @@ const launchExperience = (registrationid) => {
             $(SELECTORS.STATUSPARA).text(s[0]);
 
             // Return to course or registrations table.
-            let exitpara = $("<p></p>").attr("id", SELECTORS.EXIT);
-            if (simplifiedlaunch) {
-                exitpara.html("<a href='/course/view.php?id=" + cid + "'>" + s[1] + "</a>");
-            } else {
-                exitpara.html("<a href='/course/view.php?id=" + cid + "'>" + s[2] + "</a>");
-            }
+            let exitpara = $("<p></p>").attr("id", SELECTORS.EXIT.substring(1));
+            exitpara.append($("<a></a>").attr("href", courseUrl()).text(simplifiedlaunch ? s[1] : s[2]));
 
             $(SELECTORS.STATUSPARA).after(exitpara);
     });

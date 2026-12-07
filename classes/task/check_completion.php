@@ -248,14 +248,9 @@ class check_completion extends \core\task\scheduled_task {
                     }
                 }
 
-                if (!empty($userscores)) {
-                    $grades = [];
-                    foreach ($userscores as $userid => $scaled) {
-                        $grade = new \stdClass();
-                        $grade->userid = $userid;
-                        $grade->rawgrade = $scaled * $tincanlaunch->grade;
-                        $grades[$userid] = $grade;
-                    }
+                // Only scores better than the learner's stored grade replace it.
+                $grades = tincanlaunch_best_grades($tincanlaunch, $userscores);
+                if (!empty($grades)) {
                     tincanlaunch_grade_item_update($tincanlaunch, $grades);
                     mtrace('  Pushed grades for ' . count($grades) . ' user(s).');
                 }

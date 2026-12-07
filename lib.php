@@ -308,6 +308,59 @@ function tincanlaunch_grade_item_update($tincanlaunch, $grades = null) {
 }
 
 /**
+ * The grades to push for new scores, keeping each learner's best.
+ *
+ * The scheduled task only sees statements since its last run, so a learner's earlier, higher score is not
+ * among them. A new score replaces the stored grade only when it is higher.
+ *
+ * @param stdClass $tincanlaunch The activity, with id, course and grade.
+ * @param float[] $userscores The best new scaled score (0 to 1) for each user, keyed by user id.
+ * @return stdClass[] Grades for grade_update(), keyed by user id.
+ */
+function tincanlaunch_best_grades($tincanlaunch, array $userscores): array {
+    global $DB;
+    if (empty($userscores)) {
+        return [];
+    }
+
+    $current = [];
+    $itemid = $DB->get_field('grade_items', 'id', [
+        'courseid' => $tincanlaunch->course,
+        'itemtype' => 'mod',
+        'itemmodule' => 'tincanlaunch',
+        'iteminstance' => $tincanlaunch->id,
+        'itemnumber' => 0,
+    ]);
+    if ($itemid) {
+        [$insql, $params] = $DB->get_in_or_equal(array_keys($userscores), SQL_PARAMS_NAMED);
+        $params['itemid'] = $itemid;
+        $current = $DB->get_records_select(
+            'grade_grades',
+            "itemid = :itemid AND userid $insql",
+            $params,
+            '',
+            'userid, rawgrade, rawgrademax'
+        );
+    }
+
+    $grades = [];
+    foreach ($userscores as $userid => $scaled) {
+        $existing = $current[$userid] ?? null;
+        if ($existing !== null && $existing->rawgrade !== null && (float) $existing->rawgrademax > 0) {
+            // Compare as fractions of the maximum, which a teacher may have changed since.
+            if ($scaled <= (float) $existing->rawgrade / (float) $existing->rawgrademax) {
+                continue;
+            }
+        }
+        $grades[$userid] = (object) [
+            'userid' => $userid,
+            'rawgrade' => $scaled * $tincanlaunch->grade,
+        ];
+    }
+    return $grades;
+}
+
+/**
  * Deletes the grade item for this tincanlaunch instance.
  *
  * @param stdClass $tincanlaunch Record with at least id and course fields.
@@ -477,6 +530,7 @@ function tincanlaunch_pluginfile($course, $cm, $context, $filearea, $args, $forc
     }
 
     require_login($course, true, $cm);
+    require_capability('mod/tincanlaunch:view', $context);
 
     $filename = array_pop($args);
     $filepath = implode('/', $args);
