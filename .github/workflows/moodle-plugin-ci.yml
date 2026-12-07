@@ -8,7 +8,9 @@ jobs:
 
     services:
       postgres:
-        image: postgres:15
+        # Moodle's minimum Postgres rises per release; 5.3 requires 17, which
+        # every branch in the matrix accepts.
+        image: postgres:17
         env:
           POSTGRES_USER: 'postgres'
           POSTGRES_HOST_AUTH_METHOD: 'trust'
@@ -16,7 +18,8 @@ jobs:
           - 5432:5432
         options: --health-cmd pg_isready --health-interval 10s --health-timeout 5s --health-retries 3
       mariadb:
-        image: mariadb:10.11
+        # 5.3 requires MariaDB 11.4; older branches accept it too.
+        image: mariadb:11.4
         env:
           MYSQL_USER: 'root'
           MYSQL_ALLOW_EMPTY_PASSWORD: "true"
@@ -24,28 +27,34 @@ jobs:
           MYSQL_COLLATION_SERVER: "utf8mb4_unicode_ci"
         ports:
           - 3306:3306
-        options: --health-cmd="mysqladmin ping" --health-interval 10s --health-timeout 5s --health-retries 3
+        options: --health-cmd="healthcheck.sh --connect --innodb_initialized" --health-interval 10s --health-timeout 5s --health-retries 3
 
     strategy:
       fail-fast: false
       matrix:
         php: ['8.1', '8.2', '8.3', '8.4']
-        moodle-branch: ['MOODLE_405_STABLE', 'MOODLE_500_STABLE', 'MOODLE_501_STABLE']
+        moodle-branch: ['MOODLE_405_STABLE', 'MOODLE_501_STABLE', 'MOODLE_502_STABLE', 'MOODLE_503_STABLE']
         database: [pgsql, mariadb]
+        # Each Moodle release sets its own PHP range: 4.5 is 8.1-8.3, 5.1 is
+        # 8.2-8.4, 5.2 and 5.3 are 8.3-8.4. Combinations outside those ranges
+        # are excluded rather than tested.
         exclude:
-          # Moodle 4.5: PHP 8.1 - 8.3 only (no 8.4).
           - php: '8.4'
             moodle-branch: 'MOODLE_405_STABLE'
-          # Moodle 5.0: PHP 8.2 - 8.4 (no 8.1).
-          - php: '8.1'
-            moodle-branch: 'MOODLE_500_STABLE'
-          # Moodle 5.1: PHP 8.2 - 8.4 (no 8.1).
           - php: '8.1'
             moodle-branch: 'MOODLE_501_STABLE'
+          - php: '8.1'
+            moodle-branch: 'MOODLE_502_STABLE'
+          - php: '8.2'
+            moodle-branch: 'MOODLE_502_STABLE'
+          - php: '8.1'
+            moodle-branch: 'MOODLE_503_STABLE'
+          - php: '8.2'
+            moodle-branch: 'MOODLE_503_STABLE'
 
     steps:
       - name: Check out repository code
-        uses: actions/checkout@v4
+        uses: actions/checkout@v7
         with:
           path: plugin
 

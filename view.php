@@ -45,7 +45,8 @@ $PAGE->set_heading(format_string($course->fullname));
 $PAGE->set_context($context);
 echo $OUTPUT->header();
 
-if ($tincanlaunch->intro) { // Conditions to show the intro can change to look for own settings.
+if ($tincanlaunch->intro) {
+    // Conditions to show the intro can change to look for own settings.
     echo $OUTPUT->box(
         format_module_intro('tincanlaunch', $tincanlaunch, $cm->id),
         'generalbox mod_introbox',
@@ -64,10 +65,12 @@ $tincanphputil = new \TinCan\Util();
 $newregistrationid = $tincanphputil->getUUID();
 
 // Evaluate the LRS status code.
-if ($statuscode != 200 && $statuscode != 404) { // Some error other than 404.
+if ($statuscode != 200 && $statuscode != 404) {
+    // Some error other than 404.
     debugging("Error attempting to get registration data from State API. Status: " . $statuscode, DEBUG_DEVELOPER);
     throw new \moodle_exception('tincanlaunch_notavailable', 'tincanlaunch');
-} else if ($statuscode == 200) { // Registration data found on LRS.
+} else if ($statuscode == 200) {
+    // Registration data found on LRS.
     $registrationdatafromlrs = json_decode($getregistrationdatafromlrsstate->content->getContent(), true);
     $simplifiedregid = '';
 
@@ -121,11 +124,13 @@ if ($statuscode != 200 && $statuscode != 404) { // Some error other than 404.
             echo '<div id=tincanlaunch_newattempt><a class="btn btn-primary" id=tincanlaunch_newattemptlink-' .
                 $newregistrationid . '>' . get_string('tincanlaunch_attempt', 'tincanlaunch') . '</a></div>';
         }
-    } else { // Simplified Navigation
+    } else {
+        // Simplified Navigation.
         // Utilize the simplified registration ID.
         echo "<div id=tincanlaunch_simplified><a id=tincanlaunch_simplifiedlink-" . $simplifiedregid . ">" . "</a></div>";
     }
-} else { // No registration data on LRS - LRS will return 404 status - {"errorId": "0c621409...","message": "No State found"}.
+} else {
+    // No registration data on LRS - LRS will return 404 status - {"errorId": "0c621409...","message": "No State found"}.
     if ($tincanlaunch->tincansimplelaunchnav == 1) {
         echo "<div id=tincanlaunch_simplified><a id=tincanlaunch_simplifiedlink-" . $newregistrationid . ">" . "</a></div>";
     } else {
