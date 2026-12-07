@@ -77,7 +77,7 @@ class mod_tincanlaunch_mod_form extends moodleform_mod {
 
         // Launch URL — shown only for "External URL".
         $mform->addElement('text', 'tincanlaunchurl', get_string('tincanlaunchurl', 'tincanlaunch'), ['size' => '64']);
-        $mform->setType('tincanlaunchurl', PARAM_TEXT);
+        $mform->setType('tincanlaunchurl', PARAM_URL);
         $mform->addRule('tincanlaunchurl', get_string('maximumchars', '', 255), 'maxlength', 255, 'client');
         $mform->addHelpButton('tincanlaunchurl', 'tincanlaunchurl', 'tincanlaunch');
         $mform->setDefault('tincanlaunchurl', 'https://example.com/example-activity/index.html');
@@ -110,7 +110,7 @@ class mod_tincanlaunch_mod_form extends moodleform_mod {
             get_string('tincanlaunchlrsendpoint', 'tincanlaunch'),
             ['size' => '64']
         );
-        $mform->setType('tincanlaunchlrsendpoint', PARAM_TEXT);
+        $mform->setType('tincanlaunchlrsendpoint', PARAM_URL);
         $mform->addRule('tincanlaunchlrsendpoint', get_string('maximumchars', '', 255), 'maxlength', 255, 'client');
         $mform->addHelpButton('tincanlaunchlrsendpoint', 'tincanlaunchlrsendpoint', 'tincanlaunch');
         $mform->setDefault('tincanlaunchlrsendpoint', $cfgtincanlaunch->tincanlaunchlrsendpoint);
@@ -172,7 +172,7 @@ class mod_tincanlaunch_mod_form extends moodleform_mod {
             get_string('tincanlaunchlrsduration', 'tincanlaunch'),
             ['size' => '64']
         );
-        $mform->setType('tincanlaunchlrsduration', PARAM_TEXT);
+        $mform->setType('tincanlaunchlrsduration', PARAM_INT);
         $mform->addRule('tincanlaunchlrsduration', get_string('maximumchars', '', 5), 'maxlength', 5, 'client');
         $mform->addHelpButton('tincanlaunchlrsduration', 'tincanlaunchlrsduration', 'tincanlaunch');
         $mform->setDefault('tincanlaunchlrsduration', $cfgtincanlaunch->tincanlaunchlrsduration);
@@ -276,7 +276,7 @@ class mod_tincanlaunch_mod_form extends moodleform_mod {
         );
 
         $expirygroup[] = $mform->createElement('text', $tincanexpiry, null, ['size' => '63']);
-        $mform->setType($tincanexpiry, PARAM_TEXT);
+        $mform->setType($tincanexpiry, PARAM_INT);
         $mform->disabledIf($tincanexpiry, $completionexpiryenabled);
         $mform->addGroup(
             $expirygroup,
@@ -412,6 +412,17 @@ class mod_tincanlaunch_mod_form extends moodleform_mod {
     }
 
     /**
+     * Is this an absolute http or https URL?
+     *
+     * @param string $url The URL.
+     * @return bool
+     */
+    private static function is_http_url(string $url): bool {
+        $scheme = strtolower((string) parse_url($url, PHP_URL_SCHEME));
+        return ($scheme === 'http' || $scheme === 'https') && !empty(parse_url($url, PHP_URL_HOST));
+    }
+
+    /**
      * Does this activity already have its own LRS secret stored?
      *
      * @return bool
@@ -441,6 +452,8 @@ class mod_tincanlaunch_mod_form extends moodleform_mod {
             // External URL mode: require launch URL and activity ID.
             if (empty($data['tincanlaunchurl'])) {
                 $errors['tincanlaunchurl'] = get_string('errorlaunchurlempty', 'tincanlaunch');
+            } else if (!self::is_http_url($data['tincanlaunchurl'])) {
+                $errors['tincanlaunchurl'] = get_string('errorurlscheme', 'tincanlaunch');
             }
             if (empty($data['tincanactivityid'])) {
                 $errors['tincanactivityid'] = get_string('erroractivityidempty', 'tincanlaunch');
@@ -449,12 +462,24 @@ class mod_tincanlaunch_mod_form extends moodleform_mod {
 
         // An activity with its own LRS needs its own key, and a secret unless one is already stored.
         if (!empty($data['overridedefaults'])) {
+            if (!self::is_http_url($data['tincanlaunchlrsendpoint'] ?? '')) {
+                $errors['tincanlaunchlrsendpoint'] = get_string('errorurlscheme', 'tincanlaunch');
+            }
+            if ((int) ($data['tincanlaunchlrsduration'] ?? 0) < 1) {
+                $errors['tincanlaunchlrsduration'] = get_string('errorpositiveint', 'tincanlaunch');
+            }
             if (trim($data['tincanlaunchlrslogin'] ?? '') === '') {
                 $errors['tincanlaunchlrslogin'] = get_string('errorlrsloginempty', 'tincanlaunch');
             }
             if (trim($data['tincanlaunchlrspass'] ?? '') === '' && !$this->has_stored_lrs_secret()) {
                 $errors['tincanlaunchlrspass'] = get_string('errorlrspassempty', 'tincanlaunch');
             }
+        }
+
+        // Completion expiry, when used, is a number of days.
+        $suffix = $this->get_suffix();
+        if (!empty($data['completionexpiryenabled' . $suffix]) && (int) ($data['tincanexpiry' . $suffix] ?? 0) < 1) {
+            $errors['completionexpirygroup' . $suffix] = get_string('errorpositiveint', 'tincanlaunch');
         }
 
         if ($tincanlaunchtype === 0 && !empty($data['packagefile'])) {

@@ -56,7 +56,11 @@ if (! $tincanlaunchs = get_all_instances_in_course('tincanlaunch', $course)) {
 
 $table = new html_table();
 
-$table->head  = [get_string('tincanlaunchname', 'tincanlaunch'), 'Section number', 'Custom completion requirements'];
+$table->head = [
+    get_string('tincanlaunchname', 'tincanlaunch'),
+    get_string('indexsection', 'tincanlaunch'),
+    get_string('indexcompletionrequirements', 'tincanlaunch'),
+];
 
 foreach ($tincanlaunchs as $tincanlaunch) {
     if (!$tincanlaunch->visible) {
@@ -77,13 +81,13 @@ foreach ($tincanlaunchs as $tincanlaunch) {
     $tincanverbid = $tincanlaunch->tincanverbid;
 
     if ($tincanverbid != '') {
-        $tincanverb = ucfirst(substr($tincanverbid, strrpos($tincanverbid, '/') + 1));
+        $tincanverb = s(ucfirst(substr($tincanverbid, strrpos($tincanverbid, '/') + 1)));
         $description = get_string('completiondetail:completionbyverbdesc', 'tincanlaunch', $tincanverb);
         $completionrequirements .= $description;
     }
 
     if ($tincanlaunch->tincanexpiry > 0) {
-        $description = get_string('completiondetail:completionexpirydesc', 'tincanlaunch', $tincanlaunch->tincanexpiry);
+        $description = get_string('completiondetail:completionexpirydesc', 'tincanlaunch', (int) $tincanlaunch->tincanexpiry);
         $completionrequirements .= '<br/>' . $description;
     }
 

@@ -25,10 +25,6 @@
 namespace mod_tincanlaunch;
 
 use core_privacy\local\metadata\collection;
-use core_privacy\local\request\approved_contextlist;
-use core_privacy\local\request\approved_userlist;
-use core_privacy\local\request\userlist;
-use core_privacy\local\request\writer;
 use core_privacy\tests\provider_testcase;
 use mod_tincanlaunch\privacy\provider;
 
@@ -69,109 +65,10 @@ final class privacy_provider_test extends provider_testcase {
     }
 
     /**
-     * Test that get_contexts_for_userid returns empty for a user with no activity.
+     * The plugin stores no personal data in Moodle, so it handles no export or deletion requests itself.
      */
-    public function test_get_contexts_for_userid_no_data(): void {
-        $this->resetAfterTest();
-
-        $user = $this->getDataGenerator()->create_user();
-        $contextlist = provider::get_contexts_for_userid($user->id);
-
-        $this->assertEmpty($contextlist->get_contextids());
-    }
-
-    /**
-     * Test that get_users_in_context returns empty for a context with no launches.
-     */
-    public function test_get_users_in_context_no_data(): void {
-        $this->resetAfterTest();
-
-        $course = $this->getDataGenerator()->create_course();
-        $instance = $this->getDataGenerator()->create_module('tincanlaunch', [
-            'course' => $course->id,
-        ]);
-        $cm = get_coursemodule_from_instance('tincanlaunch', $instance->id);
-        $context = \context_module::instance($cm->id);
-
-        $userlist = new userlist($context, 'mod_tincanlaunch');
-        provider::get_users_in_context($userlist);
-
-        $this->assertEmpty($userlist->get_userids());
-    }
-
-    /**
-     * Test that get_users_in_context returns empty for non-module context.
-     */
-    public function test_get_users_in_context_wrong_context(): void {
-        $this->resetAfterTest();
-
-        $course = $this->getDataGenerator()->create_course();
-        $coursecontext = \context_course::instance($course->id);
-
-        $userlist = new userlist($coursecontext, 'mod_tincanlaunch');
-        provider::get_users_in_context($userlist);
-
-        $this->assertEmpty($userlist->get_userids());
-    }
-
-    /**
-     * Test delete_data_for_all_users_in_context runs without error.
-     * Since no per-user data is stored in Moodle, this is a no-op.
-     */
-    public function test_delete_data_for_all_users_in_context(): void {
-        $this->resetAfterTest();
-
-        $course = $this->getDataGenerator()->create_course();
-        $instance = $this->getDataGenerator()->create_module('tincanlaunch', [
-            'course' => $course->id,
-        ]);
-        $cm = get_coursemodule_from_instance('tincanlaunch', $instance->id);
-        $context = \context_module::instance($cm->id);
-
-        // Should not throw any exceptions.
-        provider::delete_data_for_all_users_in_context($context);
-        $this->assertTrue(true);
-    }
-
-    /**
-     * Test delete_data_for_user runs without error.
-     */
-    public function test_delete_data_for_user(): void {
-        $this->resetAfterTest();
-
-        $user = $this->getDataGenerator()->create_user();
-        $course = $this->getDataGenerator()->create_course();
-        $instance = $this->getDataGenerator()->create_module('tincanlaunch', [
-            'course' => $course->id,
-        ]);
-        $cm = get_coursemodule_from_instance('tincanlaunch', $instance->id);
-        $context = \context_module::instance($cm->id);
-
-        $contextlist = new approved_contextlist($user, 'mod_tincanlaunch', [$context->id]);
-
-        // Should not throw any exceptions.
-        provider::delete_data_for_user($contextlist);
-        $this->assertTrue(true);
-    }
-
-    /**
-     * Test delete_data_for_users runs without error.
-     */
-    public function test_delete_data_for_users(): void {
-        $this->resetAfterTest();
-
-        $user = $this->getDataGenerator()->create_user();
-        $course = $this->getDataGenerator()->create_course();
-        $instance = $this->getDataGenerator()->create_module('tincanlaunch', [
-            'course' => $course->id,
-        ]);
-        $cm = get_coursemodule_from_instance('tincanlaunch', $instance->id);
-        $context = \context_module::instance($cm->id);
-
-        $userlist = new approved_userlist($context, 'mod_tincanlaunch', [$user->id]);
-
-        // Should not throw any exceptions.
-        provider::delete_data_for_users($userlist);
-        $this->assertTrue(true);
+    public function test_metadata_only(): void {
+        $this->assertFalse(is_subclass_of(provider::class, \core_privacy\local\request\core_user_data_provider::class));
+        $this->assertFalse(is_subclass_of(provider::class, \core_privacy\local\request\core_userlist_provider::class));
     }
 }
