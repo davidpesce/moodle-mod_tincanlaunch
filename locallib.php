@@ -151,7 +151,16 @@ function tincanlaunch_get_launch_url($registrationuuid, $tincanlaunch = null) {
                 $tincanlaunch,
                 client::for_instance($tincanlaunch->id)
             );
-            $basicauth = base64_encode($creds["contents"]["key"] . ":" . $creds["contents"]["secret"]);
+            if (empty($creds['contents']['key']) || empty($creds['contents']['secret'])) {
+                throw new moodle_exception(
+                    'tincanlaunch_notavailable',
+                    'tincanlaunch',
+                    '',
+                    null,
+                    'Learning Locker did not issue credentials. Status: ' . $creds['metadata']
+                );
+            }
+            $basicauth = base64_encode($creds['contents']['key'] . ':' . $creds['contents']['secret']);
             break;
 
             // Watershed.
@@ -398,9 +407,14 @@ function tincanlaunch_get_creds_watershed($login, $pass, $endpoint, $expiry, ?cl
             "secret" => $content->secret,
         ];
     } else {
-        $reason = get_string('apCreationFailed', 'tincanlaunch')
-            . " Status: " . $sessionresponse->status . ". Response: " . ($content->message ?? $sessionresponse->body);
-        throw new moodle_exception($reason, 'tincanlaunch', '');
+        // The LRS's answer goes in the debug information, which only developers see.
+        throw new moodle_exception(
+            'apCreationFailed',
+            'tincanlaunch',
+            '',
+            null,
+            'Status: ' . $sessionresponse->status . '. Response: ' . ($content->message ?? $sessionresponse->body)
+        );
     }
 }
 

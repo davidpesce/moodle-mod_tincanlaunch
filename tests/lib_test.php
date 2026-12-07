@@ -498,6 +498,52 @@ final class lib_test extends \advanced_testcase {
     }
 
     /**
+     * A new score replaces a learner's grade only when it is better than the stored one.
+     */
+    public function test_best_grades(): void {
+        $instance = $this->getDataGenerator()->create_module('tincanlaunch', [
+            'course' => $this->course->id,
+            'grade' => 100,
+        ]);
+        $other = $this->getDataGenerator()->create_and_enrol($this->course, 'student');
+        $new = $this->getDataGenerator()->create_and_enrol($this->course, 'student');
+        tincanlaunch_grade_item_update($instance, [
+            $this->student->id => (object) ['userid' => $this->student->id, 'rawgrade' => 80],
+            $other->id => (object) ['userid' => $other->id, 'rawgrade' => 30],
+        ]);
+
+        $grades = tincanlaunch_best_grades($instance, [
+            $this->student->id => 0.4,
+            $other->id => 0.9,
+            $new->id => 0.5,
+        ]);
+
+        $this->assertEqualsCanonicalizing([$other->id, $new->id], array_keys($grades));
+        $this->assertEqualsWithDelta(90, $grades[$other->id]->rawgrade, 0.0001);
+        $this->assertEqualsWithDelta(50, $grades[$new->id]->rawgrade, 0.0001);
+        $this->assertSame([], tincanlaunch_best_grades($instance, []));
+    }
+
+    /**
+     * The activity's files need mod/tincanlaunch:view, like the activity itself.
+     *
+     * Core's require_login() already treats the activity as unavailable to a user without the module's
+     * view capability; it redirects, which a unit test sees as an exception.
+     */
+    public function test_pluginfile_requires_view(): void {
+        global $DB;
+        $instance = $this->getDataGenerator()->create_module('tincanlaunch', ['course' => $this->course->id]);
+        $cm = get_coursemodule_from_instance('tincanlaunch', $instance->id);
+        $context = \context_module::instance($cm->id);
+        $studentroleid = $DB->get_field('role', 'id', ['shortname' => 'student'], MUST_EXIST);
+        role_change_permission($studentroleid, $context, 'mod/tincanlaunch:view', CAP_PROHIBIT);
+        $this->setUser($this->student);
+
+        $this->expectException(\moodle_exception::class);
+        tincanlaunch_pluginfile($this->course, $cm, $context, 'package', ['package.zip'], false);
+    }
+
+    /**
      * Test tincanlaunch_get_file_areas returns expected areas.
      */
     public function test_get_file_areas(): void {

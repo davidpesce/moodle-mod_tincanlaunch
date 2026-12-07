@@ -223,9 +223,33 @@ final class locallib_test extends \advanced_testcase {
         $this->assertSame('Basic ' . base64_encode('login:pass'), $this->request(0)->getHeaderLine('Authorization'));
         $this->assertSame(['expireSeconds' => 600, 'scope' => 'xapi:all'], $this->body(0));
 
+        // A failure shows a language string; the LRS's answer is only in the debug information.
         $this->answer(401, ['message' => 'Bad credentials']);
-        $this->expectException(\moodle_exception::class);
-        tincanlaunch_get_creds_watershed('login', 'wrong', 'https://watershed.example.com/api/organizations/42/lrs/', 600);
+        try {
+            tincanlaunch_get_creds_watershed('login', 'wrong', 'https://watershed.example.com/api/organizations/42/lrs/', 600);
+            $this->fail('Expected an exception.');
+        } catch (\moodle_exception $e) {
+            $this->assertSame('apCreationFailed', $e->errorcode);
+            $this->assertStringStartsWith(get_string('apCreationFailed', 'tincanlaunch'), $e->getMessage());
+            $this->assertStringContainsString('Status: 401. Response: Bad credentials', $e->debuginfo);
+        }
+    }
+
+    /**
+     * A launch fails clearly when Learning Locker issues no credentials, rather than launching with empty ones.
+     */
+    public function test_launch_url_learninglocker_failure(): void {
+        set_config('tincanlaunchlrsauthentication', 0, 'tincanlaunch');
+        tincanlaunch_reset_settings_cache();
+        $this->answer(401, 'Unauthorized');
+
+        try {
+            tincanlaunch_get_launch_url('22222222-2222-4222-8222-222222222222', $this->tincanlaunch);
+            $this->fail('Expected an exception.');
+        } catch (\moodle_exception $e) {
+            $this->assertSame('tincanlaunch_notavailable', $e->errorcode);
+            $this->assertStringContainsString('Status: 401', $e->debuginfo);
+        }
     }
 
     /**
