@@ -55,10 +55,9 @@ final class locallib_test extends \advanced_testcase {
      * A course with an activity on the site's LRS, a learner, and the mock LRS.
      */
     protected function setUp(): void {
-        global $tincanlaunchsettings;
         parent::setUp();
         $this->resetAfterTest();
-        $tincanlaunchsettings = null;
+        tincanlaunch_reset_settings_cache();
 
         set_config('tincanlaunchlrsendpoint', 'https://lrs.example.com/xapi/', 'tincanlaunch');
         set_config('tincanlaunchlrsauthentication', 1, 'tincanlaunch');
@@ -83,9 +82,8 @@ final class locallib_test extends \advanced_testcase {
      * Put the network back.
      */
     protected function tearDown(): void {
-        global $tincanlaunchsettings;
         $this->stop_mock_lrs();
-        $tincanlaunchsettings = null;
+        tincanlaunch_reset_settings_cache();
         parent::tearDown();
     }
 

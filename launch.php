@@ -28,6 +28,16 @@ namespace mod_tincanlaunch;
 require_once(__DIR__ . '/../../config.php');
 require('header.php'); // Includes lib.php, locallib.php, params, and require_login().
 
+// The registration id goes into the LRS state document and the launch URL, so only a UUID is accepted,
+// and only from the activity page (a launch writes to the LRS for the user).
+$registrationid = required_param('launchform_registration', PARAM_ALPHANUMEXT);
+require_sesskey();
+if (!tincanlaunch_is_registration_id($registrationid)) {
+    debugging("Error attempting to get registration id querystring parameter.", DEBUG_DEVELOPER);
+    throw new \moodle_exception('tincanlaunch_regidempty', 'tincanlaunch');
+}
+$registrationid = strtolower($registrationid);
+
 // Trigger Activity launched event.
 $event = \mod_tincanlaunch\event\activity_launched::create([
     'objectid' => $tincanlaunch->id,
@@ -36,14 +46,6 @@ $event = \mod_tincanlaunch\event\activity_launched::create([
 $event->add_record_snapshot('course_modules', $cm);
 $event->add_record_snapshot('tincanlaunch', $tincanlaunch);
 $event->trigger();
-
-// Get the registration id.
-$registrationid = required_param('launchform_registration', PARAM_TEXT);
-
-if (empty($registrationid)) {
-    debugging("Error attempting to get registration id querystring parameter.", DEBUG_DEVELOPER);
-    throw new \moodle_exception('tincanlaunch_regidempty', 'tincanlaunch');
-}
 
 // Get record(s) of registration(s) from the LRS state API.
 $getregistrationdatafromlrsstate = tincanlaunch_get_global_parameters_and_get_state(

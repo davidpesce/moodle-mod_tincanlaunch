@@ -43,13 +43,12 @@ class backup_tincanlaunch_activity_structure_step extends backup_activity_struct
             'tincanverbid', 'tincanexpiry', 'overridedefaults', 'tincanlaunchtype',
             'tincanmultipleregs', 'tincansimplelaunchnav', 'grade', 'timecreated', 'timemodified']);
 
+        // The activity's LRS key and secret are not backed up: a backup file is easily shared, and they
+        // grant access to the LRS. A restored activity with its own LRS settings needs them entered again.
         $tincanlaunchlrs = new backup_nested_element(
             'tincanlaunchlrs',
             ['id'],
-            [ 'lrsendpoint', 'lrsauthentication', 'lrslogin', 'lrspass',
-            'customacchp',
-            'useactoremail',
-            'lrsduration']
+            ['lrsendpoint', 'lrsauthentication', 'customacchp', 'useactoremail', 'lrsduration']
         );
 
         $tincanlaunch->add_child($tincanlaunchlrs);

@@ -19,6 +19,7 @@ namespace mod_tincanlaunch\local\lrs;
 defined('MOODLE_INTERNAL') || die();
 
 global $CFG;
+require_once($CFG->dirroot . '/mod/tincanlaunch/lib.php');
 require_once($CFG->dirroot . '/mod/tincanlaunch/tests/fixtures/mock_lrs.php');
 
 /**
@@ -145,6 +146,61 @@ final class client_test extends \advanced_testcase {
         $response = $this->client()->get_statements([]);
         $this->assertFalse($response->is_success());
         $this->assertSame(0, $response->status);
+    }
+
+    /**
+     * Data provider for test_get_statements_more_elsewhere.
+     *
+     * @return array
+     */
+    public static function more_elsewhere_provider(): array {
+        return [
+            'Another host' => ['https://attacker.example.net/xapi/statements?more=p2'],
+            'Another port' => ['https://lrs.example.com:9443/xapi/statements?more=p2'],
+            'Plain http' => ['http://lrs.example.com:8443/xapi/statements?more=p2'],
+            'User info' => ['https://user@lrs.example.com:8443/xapi/statements?more=p2'],
+            'Another scheme' => ['file:///etc/passwd'],
+        ];
+    }
+
+    /**
+     * A "more" link anywhere but the LRS is not followed: the request would carry the LRS credentials.
+     *
+     * @dataProvider more_elsewhere_provider
+     * @param string $more The more link.
+     */
+    #[\PHPUnit\Framework\Attributes\DataProvider('more_elsewhere_provider')]
+    public function test_get_statements_more_elsewhere(string $more): void {
+        $this->answer(200, ['statements' => [['id' => 's1']], 'more' => $more]);
+        $response = $this->client('https://lrs.example.com:8443/xapi/')->get_statements([]);
+        $this->assertFalse($response->is_success());
+        $this->assertSame(0, $response->status);
+        $this->assertCount(1, $this->requests);
+    }
+
+    /**
+     * The default port of the scheme is the same origin as no port.
+     */
+    public function test_get_statements_more_default_port(): void {
+        $this->answer(200, ['statements' => [['id' => 's1']], 'more' => 'HTTPS://LRS.example.com:443/xapi/statements?more=p2']);
+        $this->answer(200, ['statements' => [['id' => 's2']]]);
+        $response = $this->client('https://lrs.example.com/xapi/')->get_statements([]);
+        $this->assertTrue($response->is_success());
+        $this->assertSame(['s1', 's2'], array_column($response->content, 'id'));
+    }
+
+    /**
+     * A statement query stops after MAX_STATEMENT_PAGES pages, keeping what it fetched.
+     */
+    public function test_get_statements_page_cap(): void {
+        for ($i = 1; $i <= client::MAX_STATEMENT_PAGES + 1; $i++) {
+            $this->answer(200, ['statements' => [['id' => 's' . $i]], 'more' => '/xapi/statements?more=p' . ($i + 1)]);
+        }
+        $response = $this->client()->get_statements([]);
+        $this->assertDebuggingCalled();
+        $this->assertTrue($response->is_success());
+        $this->assertCount(client::MAX_STATEMENT_PAGES, $response->content);
+        $this->assertCount(client::MAX_STATEMENT_PAGES, $this->requests);
     }
 
     /**
@@ -299,12 +355,11 @@ final class client_test extends \advanced_testcase {
         $global = $this->getDataGenerator()->create_module('tincanlaunch', ['course' => $course->id]);
         set_config('curlsecurityblockedhosts', 'lrs.example.com');
 
-        global $tincanlaunchsettings;
-        $tincanlaunchsettings = null;
+        tincanlaunch_reset_settings_cache();
         $this->answer(404);
         $this->assertSame(404, client::for_instance($global->id)->get_agent_profile(self::AGENT, 'p')->status);
 
-        $tincanlaunchsettings = null;
+        tincanlaunch_reset_settings_cache();
         $own = $this->getDataGenerator()->create_module('tincanlaunch', [
             'course' => $course->id,
             'overridedefaults' => 1,
@@ -314,7 +369,7 @@ final class client_test extends \advanced_testcase {
             'tincanlaunchlrspass' => 's',
             'tincanlaunchlrsduration' => 9000,
         ]);
-        $tincanlaunchsettings = null;
+        tincanlaunch_reset_settings_cache();
         $this->assertSame(0, client::for_instance($own->id)->get_agent_profile(self::AGENT, 'p')->status);
         $this->resetDebugging();
         $this->assertCount(1, $this->requests);

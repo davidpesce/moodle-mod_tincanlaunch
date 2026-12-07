@@ -68,78 +68,63 @@ if ($statuscode != 200 && $statuscode != 404) {
     // Some error other than 404.
     debugging("Error attempting to get registration data from State API. Status: " . $statuscode, DEBUG_DEVELOPER);
     throw new \moodle_exception('tincanlaunch_notavailable', 'tincanlaunch');
-} else if ($statuscode == 200) {
-    // Registration data found on LRS.
-    $registrationdatafromlrs = $getregistrationdatafromlrsstate->json();
-    $simplifiedregid = '';
+}
 
-    foreach ($registrationdatafromlrs as $key => $item) {
-        if (!is_array($registrationdatafromlrs[$key])) {
-            debugging("Expected array in registration data, found: " .
-                json_encode($registrationdatafromlrs[$key]), DEBUG_DEVELOPER);
-            throw new \moodle_exception('tincanlaunch_notavailable', 'tincanlaunch');
-        }
+// The registrations on the LRS: none when it has no state document yet (404).
+$single = $tincanlaunch->tincanmultipleregs == 0;
+$registrations = $statuscode == 200
+    ? tincanlaunch_registration_rows($getregistrationdatafromlrsstate->json(), $single)
+    : [];
 
-        array_push(
-            $registrationdatafromlrs[$key],
-            "<a id='tincanrelaunch_attempt-" . $key . "'>"
-            . get_string('tincanlaunchviewlaunchlink', 'tincanlaunch') . "</a>"
-        );
+$newattemptlink = \html_writer::div(
+    \html_writer::tag('a', get_string('tincanlaunch_attempt', 'tincanlaunch'), [
+        'class' => 'btn btn-primary',
+        'id' => 'tincanlaunch_newattemptlink-' . $newregistrationid,
+    ]),
+    '',
+    ['id' => 'tincanlaunch_newattempt']
+);
 
-        $registrationdatafromlrs[$key]['created'] = date_format(
-            date_create($registrationdatafromlrs[$key]['created']),
-            'D, d M Y H:i:s'
-        );
-        $registrationdatafromlrs[$key]['lastlaunched'] = date_format(
-            date_create($registrationdatafromlrs[$key]['lastlaunched']),
-            'D, d M Y H:i:s'
-        );
-
-        // For single registration, select the the most recent.
-        if ($tincanlaunch->tincanmultipleregs == 0) {
-            $simplifiedregid = $key;
-            $registrationdatafromlrs = [$registrationdatafromlrs[$key]];
-            break;
-        }
-    }
-
+if ($tincanlaunch->tincansimplelaunchnav == 1) {
+    // Simplified navigation: relaunch the most recent registration, or start one.
+    $simplifiedregid = $registrations ? $registrations[0]['registration'] : $newregistrationid;
+    echo \html_writer::div(
+        \html_writer::tag('a', '', ['id' => 'tincanlaunch_simplifiedlink-' . $simplifiedregid]),
+        '',
+        ['id' => 'tincanlaunch_simplified']
+    );
+} else if ($registrations) {
     // Classic launch navigation.
-    if ($tincanlaunch->tincansimplelaunchnav == 0) {
-        $table = new \html_table();
-        $table->id = 'tincanlaunch_attempttable';
-
-        $table->caption = get_string('modulenameplural', 'tincanlaunch');
-        $table->head = [
-            get_string('tincanlaunchviewfirstlaunched', 'tincanlaunch'),
-            get_string('tincanlaunchviewlastlaunched', 'tincanlaunch'),
-            get_string('tincanlaunchviewlaunchlinkheader', 'tincanlaunch'),
+    $table = new \html_table();
+    $table->id = 'tincanlaunch_attempttable';
+    $table->caption = get_string('modulenameplural', 'tincanlaunch');
+    $table->head = [
+        get_string('tincanlaunchviewfirstlaunched', 'tincanlaunch'),
+        get_string('tincanlaunchviewlastlaunched', 'tincanlaunch'),
+        get_string('tincanlaunchviewlaunchlinkheader', 'tincanlaunch'),
+    ];
+    // The table does not escape cell text, and the dates come from the LRS.
+    foreach ($registrations as $registration) {
+        $table->data[] = [
+            s($registration['created']),
+            s($registration['lastlaunched']),
+            \html_writer::tag('a', get_string('tincanlaunchviewlaunchlink', 'tincanlaunch'), [
+                'id' => 'tincanrelaunch_attempt-' . $registration['registration'],
+            ]),
         ];
+    }
+    echo \html_writer::table($table);
 
-        $table->data = $registrationdatafromlrs;
-        echo \html_writer::table($table);
-
-        // Multiple registrations for standard launch navigation - Display new registration attempt link.
-        if ($tincanlaunch->tincanmultipleregs == 1) {
-            echo '<div id=tincanlaunch_newattempt><a class="btn btn-primary" id=tincanlaunch_newattemptlink-' .
-                $newregistrationid . '>' . get_string('tincanlaunch_attempt', 'tincanlaunch') . '</a></div>';
-        }
-    } else {
-        // Simplified Navigation.
-        // Utilize the simplified registration ID.
-        echo "<div id=tincanlaunch_simplified><a id=tincanlaunch_simplifiedlink-" . $simplifiedregid . ">" . "</a></div>";
+    // Multiple registrations - display the new registration attempt link.
+    if (!$single) {
+        echo $newattemptlink;
     }
 } else {
-    // No registration data on LRS - LRS will return 404 status - {"errorId": "0c621409...","message": "No State found"}.
-    if ($tincanlaunch->tincansimplelaunchnav == 1) {
-        echo "<div id=tincanlaunch_simplified><a id=tincanlaunch_simplifiedlink-" . $newregistrationid . ">" . "</a></div>";
-    } else {
-        echo '<div id=tincanlaunch_newattempt><a class="btn btn-primary" id=tincanlaunch_newattemptlink-'
-            . $newregistrationid . '>' . get_string('tincanlaunch_attempt', 'tincanlaunch') . '</a></div>';
-    }
+    echo $newattemptlink;
 }
 
 // Add status placeholder.
-echo "<div id='tincanlaunch_status'></div>";
+echo \html_writer::div('', '', ['id' => 'tincanlaunch_status']);
 
 // New AMD module.
 $courseid = $tincanlaunch->course;

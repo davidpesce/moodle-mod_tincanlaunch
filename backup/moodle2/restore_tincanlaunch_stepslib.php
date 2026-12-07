@@ -72,6 +72,9 @@ class restore_tincanlaunch_activity_structure_step extends restore_activity_stru
         $oldid = $data->id;
 
         $data->tincanlaunchid = $this->get_new_parentid('tincanlaunch');
+        // Backups no longer carry the LRS key and secret; older ones still do.
+        $data->lrslogin = $data->lrslogin ?? '';
+        $data->lrspass = $data->lrspass ?? '';
 
         $newitemid = $DB->insert_record('tincanlaunch_lrs', $data);
         $this->set_mapping('tincanlaunch_lrs', $oldid, $newitemid);

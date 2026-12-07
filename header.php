@@ -38,3 +38,4 @@ if ($id) {
 
 require_login($course, true, $cm);
 $context = context_module::instance($cm->id);
+require_capability('mod/tincanlaunch:view', $context);

@@ -360,8 +360,7 @@ final class lib_test extends \advanced_testcase {
         $this->setUser($this->student);
 
         // Reset settings cache.
-        global $tincanlaunchsettings;
-        $tincanlaunchsettings = null;
+        tincanlaunch_reset_settings_cache();
 
         $actor = tincanlaunch_getactor($instance->id);
 
@@ -422,6 +421,80 @@ final class lib_test extends \advanced_testcase {
 
         $result = tincanlaunch_use_global_lrs_settings($instance->id);
         $this->assertFalse($result);
+    }
+
+    /**
+     * An activity's settings are cached per instance, and saving an activity clears the cache.
+     */
+    public function test_settings_cache(): void {
+        global $DB;
+        tincanlaunch_reset_settings_cache();
+        set_config('tincanlaunchlrsendpoint', 'https://site-lrs.example.com/xapi/', 'tincanlaunch');
+
+        $own = $this->getDataGenerator()->create_module('tincanlaunch', [
+            'course' => $this->course->id,
+            'overridedefaults' => 1,
+            'tincanlaunchlrsendpoint' => 'https://custom.example.com/xapi/',
+            'tincanlaunchlrslogin' => 'key',
+            'tincanlaunchlrspass' => 'secret',
+        ]);
+        $site = $this->getDataGenerator()->create_module('tincanlaunch', ['course' => $this->course->id]);
+
+        // Two activities in one request (a cron run) each get their own LRS.
+        $this->assertSame('https://custom.example.com/xapi/', tincanlaunch_settings($own->id)['tincanlaunchlrsendpoint']);
+        $this->assertTrue(tincanlaunch_settings($own->id)['tincanlaunchoverride']);
+        $this->assertSame('https://site-lrs.example.com/xapi/', tincanlaunch_settings($site->id)['tincanlaunchlrsendpoint']);
+        $this->assertFalse(tincanlaunch_settings($site->id)['tincanlaunchoverride']);
+
+        // Cached until reset.
+        $DB->set_field('tincanlaunch_lrs', 'lrsendpoint', 'https://changed.example.com/xapi/', ['tincanlaunchid' => $own->id]);
+        $this->assertSame('https://custom.example.com/xapi/', tincanlaunch_settings($own->id)['tincanlaunchlrsendpoint']);
+        tincanlaunch_reset_settings_cache();
+        $this->assertSame('https://changed.example.com/xapi/', tincanlaunch_settings($own->id)['tincanlaunchlrsendpoint']);
+    }
+
+    /**
+     * Saving an activity with its own LRS and an empty secret keeps the stored secret; a new one replaces it.
+     */
+    public function test_update_instance_keeps_secret(): void {
+        global $DB;
+
+        $instance = $this->getDataGenerator()->create_module('tincanlaunch', [
+            'course' => $this->course->id,
+            'overridedefaults' => 1,
+            'tincanlaunchlrsendpoint' => 'https://custom.example.com/xapi/',
+            'tincanlaunchlrslogin' => 'key',
+            'tincanlaunchlrspass' => 'secret',
+        ]);
+        $cm = get_coursemodule_from_instance('tincanlaunch', $instance->id);
+
+        $update = (object) [
+            'instance' => $instance->id,
+            'coursemodule' => $cm->id,
+            'name' => $instance->name,
+            'tincanlaunchurl' => $instance->tincanlaunchurl,
+            'tincanactivityid' => $instance->tincanactivityid,
+            'tincanverbid' => $instance->tincanverbid,
+            'tincanexpiry' => $instance->tincanexpiry,
+            'overridedefaults' => 1,
+            'tincanmultipleregs' => $instance->tincanmultipleregs,
+            'tincansimplelaunchnav' => $instance->tincansimplelaunchnav,
+            'tincanlaunchlrsendpoint' => 'https://custom.example.com/xapi/',
+            'tincanlaunchlrsauthentication' => 1,
+            'tincanlaunchlrslogin' => 'newkey',
+            'tincanlaunchlrspass' => '',
+            'tincanlaunchlrsduration' => 9000,
+            'tincanlaunchcustomacchp' => '',
+            'tincanlaunchuseactoremail' => 1,
+        ];
+        $this->assertTrue(tincanlaunch_update_instance(clone $update));
+        $lrs = $DB->get_record('tincanlaunch_lrs', ['tincanlaunchid' => $instance->id]);
+        $this->assertSame('newkey', $lrs->lrslogin);
+        $this->assertSame('secret', $lrs->lrspass);
+
+        $update->tincanlaunchlrspass = 'newsecret';
+        $this->assertTrue(tincanlaunch_update_instance(clone $update));
+        $this->assertSame('newsecret', $DB->get_field('tincanlaunch_lrs', 'lrspass', ['tincanlaunchid' => $instance->id]));
     }
 
     /**

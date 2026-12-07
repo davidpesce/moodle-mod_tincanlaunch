@@ -403,3 +403,58 @@ function tincanlaunch_get_creds_watershed($login, $pass, $endpoint, $expiry, ?cl
         throw new moodle_exception($reason, 'tincanlaunch', '');
     }
 }
+
+/**
+ * Is this a registration id the plugin could have issued (a UUID)?
+ *
+ * Registration ids come back from the LRS state document and the launch URL, and both can be written by
+ * anyone holding the LRS credentials, so nothing else is trusted as one.
+ *
+ * @param mixed $registrationid The value to check.
+ * @return bool
+ */
+function tincanlaunch_is_registration_id($registrationid): bool {
+    return is_string($registrationid)
+        && preg_match('/^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}\z/i', $registrationid) === 1;
+}
+
+/**
+ * The registrations in a state document, ready to display.
+ *
+ * Entries whose key is not a registration id are skipped, and dates that cannot be read are shown as '-'.
+ * The values are plain text: escape them on output.
+ *
+ * @param mixed $registrationdata The decoded registration state document, keyed by registration id.
+ * @param bool $single Return only the first (most recently launched) registration.
+ * @return array[] Each with 'registration', 'created' and 'lastlaunched'.
+ */
+function tincanlaunch_registration_rows($registrationdata, bool $single = false): array {
+    if (!is_array($registrationdata)) {
+        return [];
+    }
+    $formatdate = function ($value): string {
+        if (!is_string($value) || $value === '') {
+            return '-';
+        }
+        try {
+            return (new \DateTime($value))->format('D, d M Y H:i:s');
+        } catch (\Exception $e) {
+            return '-';
+        }
+    };
+    $rows = [];
+    foreach ($registrationdata as $registrationid => $item) {
+        if (!tincanlaunch_is_registration_id($registrationid) || !is_array($item)) {
+            continue;
+        }
+        $rows[] = [
+            'registration' => strtolower($registrationid),
+            'created' => $formatdate($item['created'] ?? null),
+            'lastlaunched' => $formatdate($item['lastlaunched'] ?? null),
+        ];
+        if ($single) {
+            break;
+        }
+    }
+    return $rows;
+}

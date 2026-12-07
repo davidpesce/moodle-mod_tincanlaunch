@@ -124,8 +124,7 @@ final class check_completion_test extends \advanced_testcase {
         $lrs->append(new \GuzzleHttp\Psr7\Response(200, [], json_encode(['statements' => [], 'more' => ''])));
 
         // Reset the settings cache so tincanlaunch_settings re-reads config.
-        global $tincanlaunchsettings;
-        $tincanlaunchsettings = null;
+        tincanlaunch_reset_settings_cache();
 
         $cc2 = new custom_completion($cminfo, $student->id);
         $this->assertEquals(COMPLETION_INCOMPLETE, $cc2->get_state('tincancompletionverb'));
