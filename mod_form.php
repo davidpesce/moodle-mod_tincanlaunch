@@ -303,13 +303,8 @@ class mod_tincanlaunch_mod_form extends moodleform_mod {
      */
     public function completion_rule_enabled($data) {
         $suffix = $this->get_suffix();
-        if (!empty($data['completionverbenabled' . $suffix]) && !empty($data['tincanverbid' . $suffix])) {
-            return true;
-        }
-        if (!empty($data['completionexpiryenabled' . $suffix]) && !empty($data['tincanexpiry' . $suffix])) {
-            return true;
-        }
-        return false;
+        // Expiry is ignored without a verb, so it does not count as a completion condition of its own.
+        return !empty($data['completionverbenabled' . $suffix]) && !empty($data['tincanverbid' . $suffix]);
     }
 
     /**
@@ -370,13 +365,15 @@ class mod_tincanlaunch_mod_form extends moodleform_mod {
 
         // This is needed to persist the default values (after the initial activity creation).
         $suffix = $this->get_suffix();
-        if (!empty($defaultvalues['tincanverbid'])) {
+        $hasverb = !empty($defaultvalues['tincanverbid']);
+        if ($hasverb) {
             $defaultvalues['completionverbenabled' . $suffix] = 1;
         } else {
             $defaultvalues['tincanverbid' . $suffix] = 'http://adlnet.gov/expapi/verbs/completed';
         }
         if (!empty($defaultvalues['tincanexpiry'])) {
-            $defaultvalues['completionexpiryenabled' . $suffix] = 1;
+            // Activities saved by earlier versions can have an expiry without a verb, which is ignored.
+            $defaultvalues['completionexpiryenabled' . $suffix] = $hasverb ? 1 : 0;
         } else {
             $defaultvalues['tincanexpiry' . $suffix] = 365;
         }
@@ -400,7 +397,7 @@ class mod_tincanlaunch_mod_form extends moodleform_mod {
             if (empty($data->$verbenabled) || !$autocompletion) {
                 $data->tincanverbid = '';
             }
-            if (empty($data->$expiryenabled) || !$autocompletion) {
+            if (empty($data->$expiryenabled) || !$autocompletion || !$this->completion_rule_enabled((array) $data)) {
                 $data->tincanexpiry = '';
             }
         }
@@ -476,9 +473,13 @@ class mod_tincanlaunch_mod_form extends moodleform_mod {
             }
         }
 
-        // Completion expiry, when used, is a number of days.
+        // Completion expiry, when used, is a number of days. It is only used together with a verb.
         $suffix = $this->get_suffix();
-        if (!empty($data['completionexpiryenabled' . $suffix]) && (int) ($data['tincanexpiry' . $suffix] ?? 0) < 1) {
+        if (
+            $this->completion_rule_enabled($data)
+            && !empty($data['completionexpiryenabled' . $suffix])
+            && (int) ($data['tincanexpiry' . $suffix] ?? 0) < 1
+        ) {
             $errors['completionexpirygroup' . $suffix] = get_string('errorpositiveint', 'tincanlaunch');
         }
 

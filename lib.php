@@ -216,7 +216,9 @@ function tincanlaunch_get_coursemodule_info($coursemodule) {
     // Populate the custom completion rules as key => value pairs, but only if the completion mode is 'automatic'.
     if ($coursemodule->completion == COMPLETION_TRACKING_AUTOMATIC) {
         $result->customdata['customcompletionrules']['tincancompletionverb'] = $tincanlaunch->tincanverbid;
-        $result->customdata['customcompletionrules']['tincancompletioexpiry'] = $tincanlaunch->tincanexpiry;
+        // Expiry only limits how long a verb statement counts, so without a verb it could never be fulfilled.
+        $result->customdata['customcompletionrules']['tincancompletioexpiry'] =
+            empty($tincanlaunch->tincanverbid) ? 0 : $tincanlaunch->tincanexpiry;
     }
 
     return $result;
